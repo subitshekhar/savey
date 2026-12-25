@@ -5,6 +5,8 @@ Finds the small UPI spends your bank no longer has to text you about. An install
 - `npm start` serves it at http://localhost:4173
 - `npm test` checks the money logic, including the hand-checked ₹2,340 sample gap
 
+Live at https://savey-tawny.vercel.app. Every push to `main` deploys there. Voice needs `SARVAM_API_KEY` set in the Vercel project.
+
 ## Files
 
 | File | Job |
@@ -26,7 +28,7 @@ Finds the small UPI spends your bank no longer has to text you about. An install
 | `POST /api/extract` | PDF | `{ rows: [{ date, time, payee, debit, credit }] }` | Document AI | Asks for a CSV |
 | `POST /api/speak` | `{ text, language }` | audio | Bulbul | Uses the device's voice |
 
-Send errors as `{ error: "text for the user" }`. The live app already has `/api/dictate`; the other two need writing.
+Send errors as `{ error: "text for the user" }`. `/api/dictate` is in this repo; the other two need writing.
 Categories are guessed from keywords in `core.js` (Prism's job) and summaries use fixed sentences (Mayura's job).
 
 Colours were read from sarvam.ai on 25 December 2026. Savey uses none of Sarvam's logos, artwork or fonts.
