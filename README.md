@@ -34,7 +34,7 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 4. **Act.** See what is safe to spend today, where the money went, and what the gaps cost your goal.
 
 ```mermaid
-flowchart LR
+flowchart TD
   V[Voice clip] --> D["/api/dictate"] --> S[Sarvam Dictate]
   S --> L[Your log]
   T[Typed spend] --> L
