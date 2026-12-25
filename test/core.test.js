@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as c from '../core.js';
+import * as s from '../sample.js';
+const rows = c.parseStatement(readFileSync(new URL('../sample-statement.csv', import.meta.url), 'utf8'));
+const m = c.matchStatement(rows, s.sampleLog());
+const small = m.missing.filter(g => g.amount <= 500);
+const state = { limit: 500, history: s.sampleLog(), gaps: m.missing, profile: s.sampleProfile, goal: s.sampleGoal };
+const pairs = t => c.parseSpend(t).map(e => [e.item, e.amount]);
+
+test('sample statement gives the hand-checked gap', () => {
+  const byHand = 20*5 + 60+120+70 + 85+145+110+60 + 100*2 + 70+140 + 310 + 45*2 + 240 + 36+24 + 480;
+  assert.equal(byHand, 2340);
+  assert.equal(c.sum(small), byHand);
+  assert.equal(small.length, 23);
+  assert.deepEqual(m.missing.filter(g => g.amount > 500).map(g => g.amount), [749]);
+});
+test('every statement row lands in exactly one group', () =>
+  assert.equal(m.matched.length + m.missing.length + m.bills.length + m.credits.length, m.read));
+test('ids are unique', () => assert.equal(new Set(m.missing.map(g => g.id)).size, m.missing.length));
+test('a log entry matches only once, and one day of drift is allowed', () => {
+  const row = d => ({ ts: new Date(2027, 0, d, 9).toISOString(), payee: 'x', amount: 20 });
+  const log = [{ id: 'a', amount: 20, ts: new Date(2027, 0, 5, 9).toISOString() }];
+  const r = c.matchStatement([row(4), row(5)], log);
+  assert.equal(new Date(r.missing[0].ts).getDate(), 4);
+  assert.equal(c.matchStatement([row(6)], log).missing.length, 0);
+  assert.equal(c.matchStatement([row(7)], log).missing.length, 1);
+});
+test('safe to spend', () => {
+  const r = c.safeToday(state, s.SAMPLE_NOW);
+  // 40000 - 18000 - goal share - 11523 spent before today, over 9 days, less 170 today
+  const goal = 20000 / 158 * 30.44;
+  assert.equal(r.before, 11523); assert.equal(r.today, 170);
+  assert.ok(Math.abs(r.left - ((22000 - goal - 11523) / 9 - 170)) < 0.01);
+});
+test('running totals end on the month total', () => {
+  const t = c.runningTotals(state, s.SAMPLE_NOW).at(-1);
+  assert.equal(t.real, 11693); assert.equal(t.real - t.logged, 2340 + 749);
+});
+test('spoken amounts', () => {
+  assert.deepEqual(pairs('chai bees, auto saath'), [['chai', 20], ['auto', 60]]);
+  assert.deepEqual(pairs('Chai 20 and auto 60'), [['chai', 20], ['auto', 60]]);
+  assert.deepEqual(pairs('chai 20 auto 60'), [['chai', 20], ['auto', 60]]);
+  assert.deepEqual(pairs('fifteen rupees chai'), [['chai', 15]]);
+  assert.deepEqual(pairs('lunch one hundred and fifty'), [['lunch', 150]]);
+  assert.deepEqual(pairs('sabzi dedh sau aur doodh dhai sau'), [['sabzi', 150], ['doodh', 250]]);
+  assert.deepEqual(pairs('₹1,240 groceries'), [['groceries', 1240]]);
+  assert.deepEqual(pairs('auto twenty five'), [['auto', 25]]);
+  assert.deepEqual(pairs('20 chai 60 auto'), [['chai', 20], ['auto', 60]]);
+  assert.deepEqual(pairs('चाय बीस और ऑटो साठ'), [['चाय', 20], ['ऑटो', 60]]);
+  assert.deepEqual(pairs('hello'), []);
+});
+test('statement formats', () => {
+  const one = t => c.parseStatement(t)[0];
+  assert.equal(one('Txn Date,Description,Amount,Type\n04-Jan-27,Tea,20.00,DR').amount, 20);
+  assert.equal(one('Date,Details,Amount,Type\n2027-01-04,Refund,20,CR').credit, true);
+  assert.throws(() => c.parseStatement('hello'));
+  assert.equal(c.parseDate('31/02/2027'), null);
+});

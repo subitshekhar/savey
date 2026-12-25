@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Savey finds the small UPI spends your bank no longer texts you about.">
+<meta name="theme-color" content="#12131C">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Savey">
+<title>Savey</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-screen="today">
+<header class="bar">
+  <a class="mark" href="#today" aria-label="Savey, go to Today"><img src="/icon.svg" alt="" width="30" height="30">Savey</a>
+  <button id="mode-btn" class="pill" hidden></button>
+  <a class="icon-btn" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></a>
+</header>
+
+<nav class="tabs" aria-label="Screens">
+  <a href="#today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16M7 17a5 5 0 0 1 10 0M12 5v3M5 9l2 2M19 9l-2 2M8 20.500h8"/></svg><span>Today</span></a>
+  <a href="#missing"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="3 3" d="M7 4h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H4V7a3 3 0 0 1 3-3z"/><path d="M4 17v3.500"/></svg><span>Missing</span><b id="badge" class="badge" hidden></b></a>
+  <button id="add" class="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Add a spend</span></button>
+  <a href="#spends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5-7 4 3 7-10M4 5v14h16"/></svg><span>Spends</span></a>
+  <a href="#goal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/></svg><span>Goal</span></a>
+</nav>
+
+<main id="main">
+  <section class="screen" id="screen-today" aria-labelledby="safe-title">
+    <div class="today-grid">
+      <div class="lead">
+        <section id="moment" class="card moment" hidden aria-labelledby="moment-title"></section>
+        <div class="safe">
+          <h1 id="safe-title" tabindex="-1"></h1>
+          <p id="safe-num" class="safe-num"></p>
+          <p id="safe-sub"></p>
+          <details id="work"><summary>How this is worked out</summary><dl id="work-list"></dl></details>
+        </div>
+        <div id="meters" class="card meters"></div>
+      </div>
+      <a id="nudge" class="card nudge" href="#missing"></a>
+      <section class="card speak" aria-label="Spoken summary">
+        <p id="say" class="say"></p>
+        <div class="speak-row"><label class="sr" for="lang">Summary language</label><select id="lang"></select><button id="play" class="btn quiet">Hear it</button></div>
+        <p id="say-status" class="small muted" role="status"></p>
+      </section>
+      <section class="today-list" aria-labelledby="today-title">
+        <div class="row-head"><h2 id="today-title">Spent today</h2><a class="text" href="#spends">See all</a></div>
+        <div id="today-log"></div>
+      </section>
+    </div>
+  </section>
+
+  <section class="screen split" id="screen-missing" aria-labelledby="ghost-title" hidden>
+    <div class="pane" id="wall-pane">
+      <h1 id="ghost-title" tabindex="-1"></h1>
+      <p id="ghost-sub" class="lede"></p>
+      <div id="progress" class="progress"></div>
+      <div id="wall" class="wall" role="group" aria-label="Payments missing from your log"></div>
+      <div class="ghost-foot" id="ghost-foot"></div>
+    </div>
+    <div id="ask" class="ask" role="region" aria-labelledby="ask-title" hidden></div>
+  </section>
+
+  <section class="screen" id="screen-spends" aria-labelledby="gap-title" hidden>
+    <h1 id="gap-title" tabindex="-1"></h1>
+    <p id="gap-sub" class="lede"></p>
+    <div class="spends-grid">
+      <div class="card">
+        <div id="chart" class="chart"></div>
+        <details class="plain" id="figures"><summary>See the daily figures</summary><div class="scroll"><table id="chart-table"></table></div></details>
+      </div>
+      <section aria-labelledby="cat-title"><h2 id="cat-title">Where it went</h2><ul id="cats" class="cats"></ul></section>
+      <section aria-labelledby="log-title" class="log-area">
+        <div class="row-head"><h2 id="log-title"></h2><button id="clear-filter" class="text" hidden>Show everything</button></div>
+        <div id="log"></div>
+        <button id="more" class="btn quiet" hidden></button>
+      </section>
+    </div>
+  </section>
+
+  <section class="screen" id="screen-goal" aria-labelledby="goal-title" hidden><div id="goal" class="goal"></div></section>
+
+  <section class="screen" id="screen-settings" aria-labelledby="set-title" hidden>
+    <h1 id="set-title" tabindex="-1">Settings</h1>
+    <ul class="rows">
+      <li><button id="set-plan"><b>Income, bills and daily limit</b><span id="set-plan-now"></span></button></li>
+      <li><button id="set-upload"><b>Add a bank statement</b><span>CSV or PDF</span></button></li>
+      <li><button id="set-mode"><b id="set-mode-title"></b><span id="set-mode-sub"></span></button></li>
+      <li id="install-row"><button id="install"><b>Install Savey</b><span>Opens from your home screen, full screen</span></button></li>
+      <li><button id="export"><b>Download my data</b><span>One JSON file</span></button></li>
+      <li><button id="wipe"><b id="wipe-title"></b><span id="wipe-sub"></span></button></li>
+    </ul>
+    <div id="scenes" hidden>
+      <h2>Pretend you just paid</h2>
+      <p class="muted">Savey guesses the payment from the time and place, using made-up history.</p>
+      <div id="scene-list" class="chips"></div>
+    </div>
+    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF statements go to Sarvam to be read.</p>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="undo" class="text">Undo</button></div>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<input id="file" type="file" accept=".csv,.pdf,text/csv,application/pdf" hidden>
+<noscript>Savey needs JavaScript to match your statement.</noscript>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
