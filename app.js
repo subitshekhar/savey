@@ -2,16 +2,19 @@ import * as core from './core.js';
 import { guess } from './guess.js';
 import * as sample from './sample.js';
 import { LANGS, sentence, loadFont } from './languages.js';
+import { MAP, CATS, COLOURS, EXEMPT, ELSEWHERE, findApp, guessCat, migrate, wayOf } from './categories.js';
+import { loggedEntries, findMatches, edited, removeEntry, isoDay, noon } from './changes.js';
 import { drawCard } from './share.js';
 
-const { sum, SMALL, CATS } = core;
+const { sum, SMALL } = core;
 const $ = id => document.getElementById(id);
 const rs = n => (n < 0 ? '-' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const shortDate = (d, o = {}) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...o });
-const colour = c => `--c: var(--${(c || 'Other').toLowerCase()})`;
+const colour = c => `--c: ${COLOURS[c] || COLOURS.Other}`;
+const filed = ({ cat, sub = '' }) => ({ cat, sub });
 
 // Builds elements with textContent only. Payee names come from files, so never use innerHTML.
 function h(tag, props = {}, ...kids) {
@@ -34,9 +37,16 @@ function icon(paths) {
 }
 const MIC = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3';
 
+// One list of every subcategory, grouped by category. The plain category name means "not sure which".
+function catSelect(now, label, pick) {
+  const option = (cat, sub) => h('option', { value: `${cat}|${sub}`, selected: cat === now.cat && sub === (now.sub || '') }, sub || cat);
+  return h('select', { 'aria-label': label, onchange: e => { const [cat, sub] = e.target.value.split('|'); pick({ cat, sub }); } },
+    CATS.map(c => MAP[c].length ? h('optgroup', { label: c }, option(c, ''), MAP[c].map(x => option(c, x))) : option(c, '')));
+}
+
 // --- State. Sample and real data never share a key --------------------------
 const REAL = 'savey.v1', SAMPLE = 'savey.sample.v2';
-const blank = () => ({ limit: 500, history: [], pending: [], gaps: [], rules: {}, profile: null, goal: null, lang: 'en', receipt: null });
+const blank = () => ({ limit: 500, history: [], pending: [], gaps: [], rules: {}, profile: null, goal: null, lang: 'en', receipt: null, undo: [] });
 let isSample = false, state = blank();
 let selected = null, filter = null, showAll = false, arrive = true, justDone = new Set();
 const now = () => isSample ? new Date(sample.SAMPLE_NOW) : new Date();
@@ -55,15 +65,15 @@ async function openSample(fresh) {
     next = { ...blank(), history: sample.sampleLog(), profile: sample.sampleProfile, goal: { ...sample.sampleGoal } };
     absorb(next, core.parseStatement(await res.text()));
   }
-  isSample = true; state = next; reset();
+  isSample = true; state = migrate(next); reset();
 }
-function openReal() { isSample = false; state = { ...blank(), ...(read(localStorage, REAL) || {}) }; reset(); }
+function openReal() { isSample = false; state = migrate({ ...blank(), ...(read(localStorage, REAL) || {}) }); reset(); }
 function reset() { selected = null; filter = null; showAll = false; arrive = true; $('toast').hidden = true; stopVoice(true); save(); render(); }
 
 // Adds a statement to a state: matched rows teach payee rules, unmatched ones become gaps
 function absorb(target, rows) {
   const m = core.matchStatement(rows, target.history);
-  for (const { row, entry } of m.matched) target.rules[row.payee] = { item: entry.item, cat: entry.cat || core.guessCat(entry.item).cat };
+  for (const { row, entry } of m.matched) target.rules[row.payee] = { item: entry.item, ...filed(entry.cat ? entry : guessCat(entry.item)) };
   const known = new Set(target.gaps.map(g => g.id));
   const added = m.missing.filter(g => !known.has(g.id));
   target.gaps.push(...added);
@@ -82,9 +92,18 @@ function toast(text, undo) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, undo ? 9000 : 6000);
 }
 function change(text, fn) {
-  const before = JSON.stringify(state), wasSample = isSample;
+  const { undo = [], ...rest } = state, wasSample = isSample;
+  const step = { text, data: JSON.stringify(rest) };
+  state.undo = [...undo, step].slice(-10);
   fn(); save(); render();
-  toast(text, () => { if (wasSample !== isSample) return; state = JSON.parse(before); selected = null; save(); render(); });
+  toast(text, () => { if (wasSample === isSample) undoLast(); });
+}
+function undoLast() {
+  const stack = state.undo || [], step = stack.pop();
+  if (!step) return null;
+  state = migrate({ ...blank(), ...JSON.parse(step.data), undo: stack });
+  selected = null; save(); render();
+  return step.text;
 }
 
 // --- Screens ---------------------------------------------------------------
@@ -190,11 +209,11 @@ const focusAsk = () => {
 };
 
 function suggestions(g) {
-  const rule = state.rules[g.payee], cat = core.guessCat(g.payee);
-  const byCat = { Food: ['chai', 'lunch', 'snacks'], Groceries: ['groceries', 'milk', 'snacks'], Travel: ['auto', 'metro', 'cab'], Shopping: ['clothes', 'photocopies', 'gift'], Fun: ['popcorn', 'movie', 'games'], Health: ['medicines', 'doctor'], Other: ['chai', 'snacks', 'auto'] };
+  const rule = state.rules[g.payee], cat = guessCat(g.payee);
+  const byCat = { 'Eating out': ['chai', 'lunch', 'snacks'], Kitchen: ['groceries', 'milk', 'snacks'], Travel: ['auto', 'metro', 'cab'], Lifestyle: ['clothes', 'haircut'], Leisure: ['popcorn', 'movie', 'games'], 'Health and learning': ['medicines', 'photocopies', 'doctor'] };
   const hint = Object.entries({ metro: 'metro', juice: 'juice', xerox: 'photocopies', vada: 'vada pav', tea: 'chai', chai: 'chai', cab: 'cab', cinema: 'movie' }).find(([w]) => g.payee.toLowerCase().split(/\W+/).includes(w))?.[1];
-  const list = [...new Set([rule?.item, hint, ...byCat[rule?.cat || cat.cat]].filter(Boolean))].slice(0, 4);
-  return { list, learned: !!rule, sure: !!rule || cat.sure, cat: rule?.cat || cat.cat };
+  const list = [...new Set([rule?.item, hint, ...(byCat[rule?.cat || cat.cat] || ['chai', 'snacks', 'auto'])].filter(Boolean))].slice(0, 4);
+  return { list, learned: !!rule, sure: !!rule || cat.sure, filed: filed(rule?.cat ? rule : cat) };
 }
 
 function renderAsk() {
@@ -204,20 +223,20 @@ function renderAsk() {
   const when = shortDate(g.ts, { weekday: 'short' }) + (g.hasTime ? ', ' + new Date(g.ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '');
   const head = h('h3', { id: 'ask-title', tabIndex: -1 }, `${rs(g.amount)} to ${g.payee}`);
   if (g.status !== 'open') {
-    const text = { done: `${cap(g.item || '')}, filed under ${g.cat}.`, self: 'Moved to yourself, so it doesn’t count as spending.', flagged: 'You don’t recognise this one. Call the number on your card or passbook and ask your bank about it.' }[g.status];
+    const text = { done: `${cap(g.item || '')}, filed under ${g.sub || g.cat}.`, self: 'Moved to yourself, so it doesn’t count as spending.', flagged: 'You don’t recognise this one. Call the number on your card or passbook and ask your bank about it.' }[g.status];
     box.replaceChildren(head, h('p', { class: 'meta' }, when), h('p', { style: 'margin-top:12px' }, text),
-      h('button', { class: 'text', onclick: () => { g.status = 'open'; delete g.item; delete g.cat; save(); render(); focusAsk(); } }, 'Change the answer'));
+      h('button', { class: 'text', onclick: () => { g.status = 'open'; delete g.item; delete g.cat; delete g.sub; save(); render(); focusAsk(); } }, 'Change the answer'));
     return;
   }
   const others = state.gaps.filter(x => x.status === 'open' && x.id !== g.id && x.payee === g.payee);
   const same = others.length ? h('input', { type: 'checkbox', checked: true }) : null;
   const s = suggestions(g);
-  const answer = (item, cat, status = 'done') => {
+  const answer = (item, place, status = 'done') => {
     const batch = [g, ...(same?.checked ? others : [])];
     const label = status === 'done' ? cap(item) : status === 'self' ? 'Moved to yourself' : 'Marked to check with your bank';
     change(batch.length > 1 ? `${label}, for ${batch.length} payments` : label, () => {
-      for (const x of batch) { Object.assign(x, status === 'done' ? { status, item, cat } : { status }); justDone.add(x.id); }
-      if (status === 'done') state.rules[g.payee] = { item, cat };
+      for (const x of batch) { Object.assign(x, status === 'done' ? { status, item, ...place } : { status }); justDone.add(x.id); }
+      if (status === 'done') state.rules[g.payee] = { item, ...place };
       selected = openGaps()[0]?.id || null;
     });
     if (selected) focusAsk(); else { $('ghost-title').tabIndex = -1; $('ghost-title').focus(); }
@@ -226,18 +245,18 @@ function renderAsk() {
   const status = h('p', { class: 'small meta', role: 'status' });
   const fromText = t => {
     const item = t.trim().toLowerCase(); if (!item) { status.textContent = 'Type what it was first.'; input.focus(); return; }
-    const c = core.guessCat(item);
-    answer(item, c.sure ? c.cat : s.cat);
+    const c = guessCat(item);
+    answer(item, c.sure ? filed(c) : s.filed);
   };
   const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Answer by voice' }, icon(MIC));
   mic.onclick = () => voice(mic, status, d => {
-    input.value = d.items?.[0]?.item || d.item || d.heard || '';
+    input.value = d.items?.[0]?.item || d.heard || '';
     status.textContent = input.value ? `Heard “${d.heard || input.value}”. Check it, then save.` : 'Nothing heard. Try again.';
   });
   box.replaceChildren(...[
     head, h('p', { class: 'meta' }, when),
     h('p', { class: 'q' }, s.learned ? `Last time this was ${s.list[0]}. Same again?` : 'What was it?'),
-    h('div', { class: 'chips' }, s.list.map((t, i) => h('button', { class: `chip${!i && s.sure ? ' best' : ''}`, onclick: () => { const c = core.guessCat(t); answer(t, c.sure ? c.cat : s.cat); } }, cap(t)))),
+    h('div', { class: 'chips' }, s.list.map((t, i) => h('button', { class: `chip${!i && s.sure ? ' best' : ''}`, onclick: () => { const c = guessCat(t); answer(t, c.sure ? filed(c) : s.filed); } }, cap(t)))),
     h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); fromText(input.value); } }, mic, input, h('button', { class: 'btn solid' }, 'Save')),
     status,
     same && h('label', { class: 'same' }, same, `Same for ${others.length} more from here (${rs(sum(others))})`),
@@ -282,7 +301,7 @@ function renderChart() {
   points = t;
   $('gap-title').textContent = diff ? `You logged ${rs(end.logged)}. You spent ${rs(end.real)}.` : end.real ? `You’ve spent ${rs(end.real)} this month` : 'Your month starts here';
   const p = core.projection(state, now());
-  const bigOnes = sum(core.inMonth(bigGaps().filter(g => g.status !== 'self'), now()));
+  const bigOnes = sum(core.inMonth(bigGaps().filter(g => g.status !== 'self' && core.isEveryday(g)), now()));
   $('gap-sub').textContent = end.real ? (bigOnes ? `The gap is ${rs(diff)}: ${rs(diff - bigOnes)} in small payments and ${rs(bigOnes)} in bigger ones. ` : '') + (p ? `At this pace you’ll spend about ${rs(Math.round(p / 100) * 100)} this month, not counting fixed bills.` : 'An estimate for the month appears after 7 days of spends.') : 'Add a spend or a statement and the running total shows up here.';
   $('chart-table').replaceChildren(h('thead', {}, h('tr', {}, h('th', {}, 'Up to'), h('th', {}, 'Logged'), h('th', {}, 'Really spent'))),
     h('tbody', {}, t.map(d => h('tr', {}, h('td', {}, `${d.day} ${now().toLocaleDateString('en-IN', { month: 'short' })}`), h('td', {}, rs(d.logged)), h('td', {}, rs(d.real))))));
@@ -322,22 +341,50 @@ function drawChart(hasGap) {
 }
 
 // --- Categories and list ----------------------------------------------------
-const catOf = r => r.status === 'open' || r.status === 'flagged' ? 'Not explained' : r.cat || core.guessCat(r.item || '').cat;
+const UNNAMED = 'Not explained';
+const catOf = r => r.status === 'open' || r.status === 'flagged' ? UNNAMED : r.cat || guessCat(r.item || '').cat;
+const appOf = r => r.app || ('payee' in r && findApp(r.payee).app) || null;
+const wayIn = r => catOf(r) === UNNAMED ? null : wayOf(appOf(r));
+// filter is { by: 'cat' | 'way', name, part }: part narrows it to one subcategory or app
+const fits = (r, f) => f.by === 'cat'
+  ? catOf(r) === f.name && (f.part == null || (r.sub || '') === f.part)
+  : wayIn(r) === f.name && core.isEveryday(r) && (f.part == null || (appOf(r) || '') === f.part);
+const filterName = f => f.part == null ? f.name : f.part || `${f.name}, no detail`;
+
+function totals(rows, keyOf) {
+  const by = new Map();
+  for (const r of rows) by.set(keyOf(r), (by.get(keyOf(r)) || 0) + r.amount);
+  return [...by].sort((a, b) => b[1] - a[1]);
+}
+// Bars that filter the list below. The one you press opens to show its parts.
+function bars(rows, by, keyOf, partOf, colourOf) {
+  const list = totals(rows, keyOf), max = list[0]?.[1] || 1;
+  const pick = f => { filter = f; showAll = false; renderCats(); renderLog(); };
+  const bar = (label, v, share, on, onclick, style) => h('button', { 'aria-pressed': String(on), style: `${style}; --w:${share}`, onclick }, h('span', {}, label), h('b', {}, rs(v)), h('i'));
+  return list.map(([name, v]) => {
+    const open = filter?.by === by && filter.name === name;
+    const parts = open ? totals(rows.filter(r => keyOf(r) === name), partOf) : [];
+    return h('li', {}, bar(name, v, v / max, open && filter.part == null, () => pick(open && filter.part == null ? null : { by, name }), colourOf(name)),
+      parts.some(([p]) => p) && h('ul', { class: 'parts' }, parts.map(([p, pv]) => h('li', {},
+        bar(p || 'No detail', pv, pv / max, filter.part === p, () => pick(filter.part === p ? { by, name } : { by, name, part: p }), colourOf(name))))));
+  });
+}
 function renderCats() {
-  const rows = core.inMonth(core.spendsOf(state), now()), by = {};
-  for (const r of rows) by[catOf(r)] = (by[catOf(r)] || 0) + r.amount;
-  const list = Object.entries(by).sort((a, b) => b[1] - a[1]), max = list[0]?.[1] || 1;
-  if (filter && !by[filter]) filter = null;
-  $('cats').replaceChildren(...list.map(([c, v]) => h('li', {}, h('button', {
-    'aria-pressed': String(filter === c), style: `${c === 'Not explained' ? '--c: var(--saffron)' : colour(c)}; --w:${v / max}`,
-    onclick: () => { filter = filter === c ? null : c; showAll = false; renderCats(); renderLog(); if (filter) $('log-title').scrollIntoView({ block: 'start' }); }
-  }, h('span', {}, c), h('b', {}, rs(v)), h('i')))));
-  if (!list.length) $('cats').append(h('li', { class: 'muted' }, 'Categories show up after your first spend.'));
+  const rows = core.inMonth(core.spendsOf(state), now());
+  if (filter && !rows.some(r => fits(r, filter))) filter = null;
+  const catColour = c => c === UNNAMED ? '--c: var(--saffron)' : colour(c), sub = r => r.sub || '';
+  const daily = rows.filter(core.isEveryday), exempt = rows.filter(r => !core.isEveryday(r));
+  $('cats').replaceChildren(...bars(daily, 'cat', catOf, sub, catColour));
+  if (exempt.length) $('cats').append(h('li', { class: 'muted small' }, 'Not counted in your limits'), ...bars(exempt, 'cat', catOf, sub, catColour).map(li => { li.className = 'aside'; return li; }));
+  if (!rows.length) $('cats').append(h('li', { class: 'muted' }, 'Categories show up after your first spend.'));
+  const named = daily.filter(wayIn);
+  $('where-box').hidden = !named.some(appOf);   // nothing to compare until an app is used
+  $('where').replaceChildren(...bars(named, 'way', wayIn, r => appOf(r) || '', n => `--c: var(${n === ELSEWHERE ? '--field' : '--indigo'})`));
 }
 function renderLog() {
-  let rows = core.spendsOf(state).filter(r => r.status !== 'open' || filter === 'Not explained').sort((a, b) => new Date(b.ts) - new Date(a.ts));
-  if (filter) rows = core.inMonth(rows, now()).filter(r => catOf(r) === filter);
-  $('log-title').textContent = filter ? `${filter}, ${rs(sum(rows))}` : 'Your spends';
+  let rows = core.spendsOf(state).filter(r => r.status !== 'open' || filter?.name === UNNAMED).sort((a, b) => new Date(b.ts) - new Date(a.ts));
+  if (filter) rows = core.inMonth(rows, now()).filter(r => fits(r, filter));
+  $('log-title').textContent = filter ? `${filterName(filter)}, ${rs(sum(rows))}` : 'Your spends';
   $('clear-filter').hidden = !filter;
   const seen = showAll ? rows : rows.slice(0, 7), days = new Map();
   for (const r of seen) { const k = core.startOfDay(r.ts).getTime(); days.set(k, [...(days.get(k) || []), r]); }
@@ -356,8 +403,9 @@ function entryRow(r) {
   return h('div', { class: 'entry' },
     h('div', {}, h('p', { class: 'what' }, name),
       unnamed ? h('button', { class: 'text small', onclick: () => { selected = r.id; renderGhosts(); go('missing'); setTimeout(focusAsk, 50); } }, r.status === 'flagged' ? 'Check with your bank' : 'Say what it was')
-        : h('label', { class: 'cat-pick', style: colour(cat) }, h('span', { class: 'swatch' }), h('span', { class: 'sr' }, `Category for ${name}`),
-          h('select', { onchange: e => { const v = e.target.value; change(`${cap(name)} moved to ${v}`, () => { r.cat = v; if (isGap) state.rules[r.payee] = { item: r.item, cat: v }; }); } }, CATS.map(c => h('option', { selected: c === cat }, c))), isGap && 'found by Savey')),
+        : h('div', { class: 'cat-pick', style: colour(cat) }, h('span', { class: 'swatch' }),
+          catSelect({ cat, sub: r.sub }, `Category for ${name}`, x => change(`${cap(name)} moved to ${x.sub || x.cat}`, () => { Object.assign(r, x); if (isGap) state.rules[r.payee] = { item: r.item, ...x }; })),
+          h('span', { class: 'via' }, [appOf(r) && `on ${appOf(r)}`, isGap && 'found by Savey', EXEMPT.includes(cat) && 'not in limits'].filter(Boolean).join(', ')))),
     h('span', { class: 'amt' }, rs(r.amount)),
     isGap ? h('span') : h('button', { class: 'bin', 'aria-label': `Delete ${name}, ${rs(r.amount)}`, onclick: () => change(`${cap(name)} deleted`, () => { state.history = state.history.filter(x => x.id !== r.id); }) }, icon('M5 7h14M10 4h4M7 7l1 13h8l1-13M10 11v5M14 11v5')));
 }
@@ -394,13 +442,13 @@ function renderGoal() {
 // --- A payment the Shortcut just reported -----------------------------------
 function newMoment(m) {
   const g = guess(isSample ? sample.samplePlaces() : state.history, m);
-  if (g.level === 'auto') change(`Logged ${g.item}, ${rs(g.amount)}`, () => addEntry(g.item, g.amount, core.guessCat(g.item).cat, 'auto', m));
+  if (g.level === 'auto') change(`Logged ${g.item}, ${rs(g.amount)}`, () => addEntry(g.item, g.amount, guessCat(g.item), 'auto', m));
   else { state.pending.push({ ...m, guess: g }); save(); render(); }
   go('today'); $('screen-today').scrollTop = 0;
   setTimeout(() => $('moment-title')?.focus({ preventScroll: true }), 50);
 }
-function addEntry(item, amount, cat, source, m = {}) {
-  state.history.push({ id: newId(), ts: m.ts || now().toISOString(), lat: m.lat ?? null, lng: m.lng ?? null, item: item.trim().toLowerCase(), amount, cat, source });
+function addEntry(item, amount, place, source, m = {}) {
+  state.history.push({ id: newId(), loggedAt: Date.now(), ts: m.ts || now().toISOString(), lat: m.lat ?? null, lng: m.lng ?? null, item: item.trim().toLowerCase(), amount, ...filed(place), ...(place.app ? { app: place.app } : {}), source });
 }
 function renderMoment() {
   const m = state.pending[0], box = $('moment');
@@ -409,14 +457,20 @@ function renderMoment() {
   const known = g.level === 'confirm';
   box.replaceChildren(h('p', { class: 'muted' }, `Payment at ${time}`), h('h2', { id: 'moment-title', tabIndex: -1, style: 'outline:none' }, known ? `${cap(g.item)}, ${rs(g.amount)}?` : 'What did you pay for?'),
     h('div', { class: 'acts' },
-      known && h('button', { class: 'btn solid', onclick: () => change(`${cap(g.item)}, ${rs(g.amount)} saved`, () => { state.pending.shift(); addEntry(g.item, g.amount, core.guessCat(g.item).cat, 'yes', m); }) }, 'Yes, save it'),
+      known && h('button', { class: 'btn solid', onclick: () => change(`${cap(g.item)}, ${rs(g.amount)} saved`, () => { state.pending.shift(); addEntry(g.item, g.amount, guessCat(g.item), 'yes', m); }) }, 'Yes, save it'),
       h('button', { class: `btn ${known ? 'line' : 'solid'}`, onclick: () => openAdd(m) }, known ? 'Something else' : 'Say what it was'),
       h('button', { class: 'text', onclick: () => change('Payment removed', () => state.pending.shift()) }, 'Didn’t pay')),
     state.pending.length > 1 ? h('p', { class: 'muted' }, `${state.pending.length - 1} more waiting`) : '');
 }
 
-// --- Voice: same /api/dictate contract as the live app, plus an optional items list ---
+// --- Voice: /api/log returns { heard, items, changes, undo, parsed } ---
 let rec = null, recTimer = 0;
+// The key is kept apart from the spending data, so "Download my data" never includes it
+const KEY = 'savey.key';
+const savedKey = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+const voiceHeaders = (type, key = savedKey()) => ({ 'content-type': type, 'x-savey-today': isoDay(now()), ...(key ? { 'x-savey-key': key } : {}) });
+// Recording ends by itself: a pause after speech, nothing said at all, or the length limit
+const PAUSE_SECONDS = 3.5, NOTHING_SECONDS = 8, MAX_SECONDS = 25, QUIET_DB = -45;
 function stopVoice(cancel) { if (rec && rec.state !== 'inactive') { rec.cancelled = !!cancel; rec.stop(); } }
 async function voice(btn, status, done, label) {
   if (rec) return stopVoice();
@@ -427,20 +481,35 @@ async function voice(btn, status, done, label) {
   if (!btn.isConnected || rec) return stream.getTracks().forEach(t => t.stop());
   const chunks = [], r = rec = new MediaRecorder(stream);
   r.ondataavailable = e => chunks.push(e.data);
+  // Listens to the level of the mic, so a pause can end the recording
+  const audio = new AudioContext(), analyser = audio.createAnalyser(), samples = new Float32Array(analyser.fftSize);
+  audio.createMediaStreamSource(stream).connect(analyser);
+  audio.resume();
+  const started = Date.now();
+  let lastSpeech = null;
   r.onstop = async () => {
-    clearTimeout(recTimer); stream.getTracks().forEach(t => t.stop()); rec = null; set(false);
+    clearInterval(recTimer); audio.close(); stream.getTracks().forEach(t => t.stop()); rec = null; set(false);
     if (r.cancelled) return;
+    if (r.silent) { status.textContent = 'I didn’t hear anything. Tap Speak to try again.'; return; }
     status.textContent = 'Working out what you said…'; btn.disabled = true;
     try {
-      const res = await fetch('/api/dictate', { method: 'POST', headers: { 'content-type': r.mimeType || 'audio/mp4' }, body: new Blob(chunks, { type: r.mimeType }) });
+      const res = await fetch('/api/log', { method: 'POST', headers: voiceHeaders(r.mimeType || 'audio/mp4'), body: new Blob(chunks, { type: r.mimeType }) });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && btn.isConnected) { status.replaceChildren(`${data.error} `, h('button', { type: 'button', class: 'text', onclick: openKey }, 'Add my key')); return; }
       if (!res.ok) throw new Error(data.error || 'Voice isn’t available right now. Type it instead.');
       if (btn.isConnected) done(data);
     } catch (e) { status.textContent = e instanceof TypeError ? 'No connection. Type it instead.' : e.message; }
     finally { btn.disabled = false; }
   };
-  r.start(); set(true); status.textContent = 'Listening. Tap again to stop.';
-  recTimer = setTimeout(() => stopVoice(), 25000);
+  r.start(); set(true); status.textContent = 'Listening… pause when you’re done, or tap Stop.';
+  recTimer = setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    const level = 10 * Math.log10(samples.reduce((t, x) => t + x * x, 0) / samples.length);
+    const seconds = (Date.now() - started) / 1000;
+    if (level > QUIET_DB) lastSpeech = seconds;
+    const silent = lastSpeech === null && seconds >= NOTHING_SECONDS;
+    if (silent || seconds >= MAX_SECONDS || (lastSpeech !== null && seconds - lastSpeech >= PAUSE_SECONDS)) { r.silent = silent; stopVoice(); }
+  }, 100);
 }
 
 // Browsers load their voices late, so the first list is often empty
@@ -474,17 +543,18 @@ function openSheet(title, ...body) {
 sheet.onclose = () => stopVoice(true);
 sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
 
-function openAdd(moment) {
+function openAdd(moment, listen) {
   const label = h('span', {}, 'Speak'), mic = h('button', { type: 'button', class: 'btn big-mic' }, icon(MIC), label);
   const input = h('input', { type: 'text', autocomplete: 'off', placeholder: 'chai 20, auto 60', maxLength: 200 });
   const status = h('p', { class: 'muted', role: 'status' }, 'Try “chai bees, auto saath”. That makes two entries.');
-  const check = h('div', { class: 'check' }), go = h('button', { class: 'btn solid', disabled: true }, 'Save');
+  const check = h('div', { class: 'check' }), cards = h('div', { class: 'cards' }), go = h('button', { class: 'btn solid', disabled: true }, 'Save');
   let items = [];
   const show = () => {
     check.replaceChildren(...items.map(it => h('div', {},
       h('input', { type: 'text', value: it.item, maxLength: 40, 'aria-label': 'What it was', oninput: e => { it.item = e.target.value; ready(); } }),
       h('input', { type: 'number', value: it.amount, min: 1, step: 'any', inputMode: 'decimal', 'aria-label': `Amount for ${it.item} in rupees`, oninput: e => { it.amount = +e.target.value; ready(); } }),
-      h('select', { 'aria-label': `Category for ${it.item}`, onchange: e => { it.cat = e.target.value; } }, CATS.map(c => h('option', { selected: c === it.cat }, c))))));
+      h('div', { class: 'cat-pick' }, catSelect(it, `Category for ${it.item}`, x => Object.assign(it, x)), it.app && h('span', { class: 'via' }, `on ${it.app}`)),
+      h('input', { type: 'date', value: it.date || (moment ? isoDay(moment.ts) : isoDay(now())), max: isoDay(now()), 'aria-label': `Date for ${it.item}`, onchange: e => { it.date = e.target.value; } }))));
     ready();
   };
   const ready = () => {
@@ -492,12 +562,52 @@ function openAdd(moment) {
     go.disabled = !ok; go.textContent = ok ? `Save ${items.length > 1 ? `${items.length} spends, ` : ''}${rs(sum(items))}` : 'Save';
   };
   input.oninput = () => { items = core.parseSpend(input.value); status.textContent = items.length || !input.value.trim() ? 'Check the amounts before you save.' : 'Add an amount, like “chai 20”.'; show(); };
+  const describe = e => `${cap(e.item)} · ${rs(e.amount)} · ${shortDate(e.ts)} · ${e.sub || e.cat}${e.app ? ` · ${e.app}` : ''}`;
+  // Nothing already logged is touched until a button here is pressed
+  const card = c => {
+    const found = findMatches(loggedEntries(state), c.target).slice(0, c.target.all ? 50 : 5);
+    if (!found.length) return null;
+    const box = h('div', { class: 'card confirm' });
+    const done = () => { box.remove(); if (!cards.children.length && !items.length) sheet.close(); };
+    const apply = list => {
+      const verb = c.do === 'delete' ? 'deleted' : 'changed';
+      change(list.length > 1 ? `${list.length} spends ${verb}` : `${cap(list[0].item)} ${verb}`, () => {
+        for (const e of list) {
+          if (c.do === 'delete') { removeEntry(state, e); continue; }
+          const rows = 'payee' in e ? state.gaps : state.history;
+          rows[rows.findIndex(x => x.id === e.id)] = edited(e, c.set);
+        }
+      });
+      done();
+    };
+    const many = c.target.all && found.length > 1;
+    const title = many ? `Delete these ${found.length} spends?` : found.length > 1 ? `Which one should I ${c.do === 'edit' ? 'change' : 'delete'}?` : `${c.do === 'edit' ? 'Change' : 'Delete'} this spend?`;
+    box.append(h('h3', {}, title), ...found.map(e => h('div', { class: 'choice' },
+      h('div', {}, h('p', {}, describe(e)), c.do === 'edit' && h('p', { class: 'after' }, `becomes ${describe(edited(e, c.set))}`)),
+      !many && h('button', { type: 'button', class: 'btn line', onclick: () => apply([e]) }, c.do === 'edit' ? 'Change' : 'Delete'))),
+      h('div', { class: 'acts' }, many && h('button', { type: 'button', class: 'btn solid', onclick: () => apply(found) }, 'Delete all'),
+        h('button', { type: 'button', class: 'text', onclick: done }, 'Cancel')));
+    return box;
+  };
   mic.onclick = () => voice(mic, status, d => {
-    const all = core.parseSpend(d.heard || '');   // the server returns one item; the transcript may hold more
-    const got = d.items?.length ? d.items : all.length > 1 ? all : d.amount ? [{ item: d.item || 'something', amount: d.amount }] : all;
-    items = got.map(i => ({ item: String(i.item || i.what || 'something'), amount: Number(i.amount) || 0, cat: CATS.includes(i.cat || i.category) ? i.cat || i.category : core.guessCat(i.item || i.what || '').cat }));
-    status.textContent = items.length ? `Heard “${d.heard || items.map(i => `${i.item} ${i.amount}`).join(', ')}”. Check it, then save.` : 'No amount heard. Try again, or type it.';
+    const said = `Heard “${d.heard}”.`;
+    const hadCards = cards.children.length;
+    cards.replaceChildren();
+    // Words heard but not understood: leave them in the box to fix by hand
+    if (!d.parsed) { input.value = d.heard; input.oninput(); status.textContent = `${said} I couldn’t work that out, so fix it below.`; return; }
+    items = d.items.map(i => ({ ...i, amount: i.amount ?? '' }));
     show();
+    const notes = [];
+    if (d.undo) {
+      if (hadCards) notes.push('Cancelled.');
+      else { const undone = undoLast(); notes.push(undone ? `Undone: ${undone}.` : 'Nothing to undo.'); }
+    }
+    const built = d.changes.map(card);
+    cards.append(...built.filter(Boolean));
+    if (built.includes(null)) notes.push('I couldn’t find that spend in your log.');
+    if (cards.children.length) notes.push('Confirm below.');
+    if (items.length) notes.push(items.some(i => !i.amount) ? 'Add the missing amount, then save.' : 'Check, then save.');
+    status.textContent = !d.heard ? 'I didn’t catch any words. Try again.' : `${said} ${notes.join(' ') || 'Nothing to add, change or delete.'}`;
   }, label);
   openSheet(moment ? 'What did you pay for?' : 'Add a spend', h('form', {
     onsubmit: e => {
@@ -506,12 +616,37 @@ function openAdd(moment) {
       sheet.close();
       change(done.length > 1 ? `${done.length} spends saved` : `${cap(done[0].item)}, ${rs(done[0].amount)} saved`, () => {
         if (moment) state.pending = state.pending.filter(p => p !== moment);
-        done.forEach(i => addEntry(i.item, i.amount, i.cat, 'typed', moment));
+        done.forEach(i => addEntry(i.item, i.amount, i, 'typed', i.date ? { ...moment, ts: noon(i.date).toISOString() } : moment));
       });
     }
-  }, mic, h('label', {}, 'Or type it', input), status, check, go));
+  }, mic, h('label', {}, 'Or type it', input), status, cards, check, go));
+  if (listen) mic.click();   // one tap on the centre button is enough
 }
 
+function openKey() {
+  const have = savedKey(), status = h('p', { role: 'status' });
+  const input = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, maxLength: 200, required: true, placeholder: have ? `Current key ends in ${have.slice(-4)}` : 'Paste your key' });
+  const go = h('button', { class: 'btn solid' }, 'Check and save');
+  openSheet('Sarvam API key', h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const key = input.value.trim().replace(/^["']|["']$/g, '');
+    if (!/^[\w-]{8,200}$/.test(key)) { status.className = 'err'; status.textContent = 'That doesn’t look like an API key. Copy it again from Sarvam.'; return; }
+    go.disabled = true; status.className = ''; status.textContent = 'Checking the key…';
+    try {
+      const res = await fetch('/api/log', { method: 'POST', headers: voiceHeaders('application/json', key), body: JSON.stringify({ text: 'chai 20' }) });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The key could not be checked. Try again.');
+      localStorage.setItem(KEY, key);
+      if (sheet.contains(go)) sheet.close();
+      render(); toast('API key saved. Voice is ready.');
+    } catch (err) { status.className = 'err'; status.textContent = err instanceof TypeError ? 'No connection. Try again.' : err.message; }
+    finally { go.disabled = false; }
+  } },
+    h('p', {}, 'Voice runs on Sarvam. Get a key from ', h('a', { href: 'https://dashboard.sarvam.ai', target: '_blank', rel: 'noopener' }, 'dashboard.sarvam.ai'), ' and paste it here.'),
+    h('p', { class: 'muted' }, 'It stays in this browser, and voice use is charged to your Sarvam account. Don’t add it on a shared computer.'),
+    h('label', {}, 'API key', input), status, go,
+    have && h('button', { type: 'button', class: 'text', onclick: () => { localStorage.removeItem(KEY); sheet.close(); render(); toast('API key removed'); } }, 'Remove my key')));
+  input.focus();
+}
 function openUpload() {
   const status = h('p', { role: 'status' });
   openSheet('Add a bank statement',
@@ -585,14 +720,15 @@ function render() {
   $('set-mode-sub').textContent = isSample ? 'You’re looking at a made-up January 2027' : 'Your own data stays as it is';
   $('set-plan-now').textContent = state.profile ? `${rs(state.profile.income)} income, ${rs(state.profile.fixed)} bills` : `${rs(state.limit)} daily limit`;
   $('wipe-title').textContent = isSample ? 'Reset the sample' : 'Delete my data'; $('wipe-sub').textContent = isSample ? 'Puts every payment back' : 'Removes everything from this browser';
+  $('set-key-now').textContent = savedKey() ? `Yours is added, ending in ${savedKey().slice(-4)}` : 'Add your own to use voice';
   $('scenes').hidden = !isSample;
   renderMoment(); renderGhosts(); renderSafe(); renderChart(); renderCats(); renderLog(); renderGoal();
 }
 const trySample = fresh => openSample(fresh).then(() => go('today')).catch(() => toast('The sample could not load. Check your connection and try again.'));
 
 $('mode-btn').onclick = $('set-mode').onclick = () => { if (isSample) { openReal(); go('today'); } else trySample(); };
-$('set-plan').onclick = openPlan; $('set-upload').onclick = openUpload;
-$('add').onclick = () => openAdd();
+$('set-plan').onclick = openPlan; $('set-upload').onclick = openUpload; $('set-key').onclick = openKey;
+$('add').onclick = () => openAdd(undefined, true);
 $('clear-filter').onclick = () => { filter = null; renderCats(); renderLog(); };
 $('more').onclick = () => { showAll = !showAll; renderLog(); };
 $('play').onclick = speak;
@@ -605,8 +741,8 @@ $('export').onclick = () => {
 };
 $('wipe').onclick = () => {
   if (isSample) return openSheet('Start the sample again?', h('p', {}, 'This is sample data. Your own data isn’t touched.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: () => { sheet.close(); trySample(true); } }, 'Reset the sample')));
-  openSheet('Delete your data?', h('p', {}, 'This removes every spend, statement and goal from this browser. It can’t be undone.'),
-    h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: () => { try { localStorage.removeItem(REAL); } catch {} sheet.close(); openReal(); toast('Your data is deleted'); } }, 'Delete everything'), h('button', { class: 'text', onclick: () => sheet.close() }, 'Keep it')));
+  openSheet('Delete your data?', h('p', {}, 'This removes every spend, statement and goal from this browser, and your API key. It can’t be undone.'),
+    h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: () => { try { localStorage.removeItem(REAL); localStorage.removeItem(KEY); } catch {} sheet.close(); openReal(); toast('Your data is deleted'); } }, 'Delete everything'), h('button', { class: 'text', onclick: () => sheet.close() }, 'Keep it')));
 };
 let lastW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; if (screen === 'spends') renderChart(); } });

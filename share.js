@@ -1,5 +1,5 @@
 // Draws the share picture. Amounts are off unless the person turns them on; payees never appear.
-const COLOURS = { Food: '#DB6189', Groceries: '#6F9F42', Travel: '#6A84E6', Shopping: '#BF8400', Fun: '#A276DA', Health: '#159E98', Other: '#A9AEC2' };
+import { COLOURS } from './categories.js';
 const rs = n => '₹' + Math.round(n).toLocaleString('en-IN');
 
 export function drawCard(canvas, gaps, amounts, now, isSample) {
