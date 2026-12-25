@@ -1,34 +1,104 @@
-# Savey web app
+<h1><img src="icon.svg" width="34" alt=""> Savey</h1>
 
-Finds the small UPI spends your bank no longer has to text you about. An installable web app in plain HTML, CSS and JavaScript, with no build step. Screens: `#today`, `#missing`, `#spends`, `#goal`, `#settings`.
+**Your bank ghosted you on ₹2,340. Savey found it.**
 
-- `npm start` serves it at http://localhost:4173
-- `npm test` checks the money logic, including the hand-checked ₹2,340 sample gap
+Savey compares your bank statement with your spending log and finds the small UPI payments you forgot. You say what each one was, and it works out what you can safely spend today.
 
-Live at https://savey-tawny.vercel.app. Every push to `main` deploys there. Voice needs `SARVAM_API_KEY` set in the Vercel project.
+**[Open the app](https://savey-tawny.vercel.app)**. It starts with sample data, so there is nothing to sign up for or upload. Built for the Save More Money track of the Sarvam year-end hackathon.
 
-## Files
+<p>
+  <img src="docs/missing.png" width="24%" alt="Missing screen: 23 small payments shown as chat bubbles, 9 of them named, with a question about a ₹60 auto ride">
+  <img src="docs/today.png" width="24%" alt="Today screen: ₹566 safe to spend today, with weekly and monthly limits">
+  <img src="docs/spends.png" width="24%" alt="Spends screen: ₹8,604 logged against ₹11,693 really spent, with the gap shaded orange">
+  <img src="docs/goal.png" width="24%" alt="Goal screen: ₹4,000 of ₹24,000 saved for a Goa trip, with a slider showing how much sooner you could finish">
+</p>
+
+## Why now
+
+From 1 January 2027, SMS alerts are optional for payments of ₹500 or less, and [HDFC, ICICI and Axis are among the banks stopping them](https://www.facebook.com/ndtv/videos/from-january-2027-several-major-banks-will-stop-sending-sms-alerts-for-upi-trans/3556238661203758/).
+
+For many people, that text was the only record of a ₹20 chai or a ₹60 auto. One payment is easy to forget. In our sample month, 23 of them add up to ₹2,340.
+
+## Try it in a minute
+
+1. Open **[savey-tawny.vercel.app](https://savey-tawny.vercel.app)** and tap **Missing**. Each dashed bubble is a text the bank never sent.
+2. Tap **Chai**. All five payments to that tea stall are named at once.
+3. Tap the mic button and type `chai bees, auto saath`. You get two spends: chai ₹20 and auto ₹60.
+4. Open **Goal** and drag the slider to see how much sooner spending less gets you there.
+
+## How it works
+
+1. **Log.** Say or type a spend, in English, Hindi or a mix.
+2. **Find.** Add a bank statement. Savey lists every payment that isn't in your log.
+3. **Explain.** Answer once for every payment to the same shop, or mark one you don't recognise so you can check it with your bank.
+4. **Act.** See what is safe to spend today, where the money went, and what the gaps cost your goal.
+
+```mermaid
+flowchart LR
+  V[Voice clip] --> D["/api/dictate"] --> S[Sarvam Dictate]
+  S --> L[Your log]
+  T[Typed spend] --> L
+  C[Bank statement CSV] --> M[Matching in the browser]
+  L --> M
+  M --> G[Missing payments]
+  G --> A[Safe to spend, chart, goal]
+```
+
+**No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
+
+## Sarvam products
+
+| Product | Job in Savey | Status |
+|---|---|---|
+| **Dictate** | Turns "forty rupees auto" into an amount and an item | In the code: [`api/dictate.js`](api/dictate.js) |
+| **Document AI** | Reads PDF statements | Next. The app accepts CSV for now |
+| **Bulbul** | Reads the daily summary aloud | Next. The app uses the device's own voice for now |
+| **Prism** | Picks a category, and asks only when unsure | Next. Keywords do this for now |
+| **Mayura** | Translates the summary | Next. English and ten Indian languages use fixed sentences for now |
+
+## Privacy
+
+- Your log and CSV statements stay in your browser. There is no account and no database.
+- Voice clips go to Sarvam through a server function, so the API key never reaches the browser. Each visitor is limited to about 20 clips every 10 minutes.
+- The sample statement and everyone in it are made up.
+- The share picture never shows shop names, and hides amounts unless you turn them on.
+
+## Run it yourself
+
+You need Node 20 or later and Python 3. There is nothing to install or build.
+
+```bash
+git clone https://github.com/subitshekhar/savey.git
+cd savey
+npm start   # http://localhost:4173
+npm test
+```
+
+`npm start` runs everything except voice. For voice, import the repo into Vercel, add your key as `SARVAM_API_KEY`, and deploy.
+
+<details>
+<summary>Files and server functions</summary>
 
 | File | Job |
 |---|---|
-| `core.js` | Statement parsing, matching, totals, safe to spend, goal dates. No network. |
-| `app.js` | The page |
-| `sw.js`, `manifest.webmanifest`, `icon-*.png` | Install and offline use |
-| `api/dictate.js` | Unchanged from the live app: voice to Sarvam Dictate. Needs `SARVAM_API_KEY` in Vercel |
-| `guess.js` | Unchanged from the live app: guesses a payment from time and place |
-| `languages.js` | Fixed summary line in English and ten Indian languages |
+| `core.js` | Statement parsing, matching, totals, safe to spend, goal dates |
+| `app.js`, `style.css`, `index.html` | The screens |
+| `api/dictate.js` | Sends a voice clip to Sarvam Dictate |
+| `guess.js` | Guesses a payment from its time and place |
+| `languages.js` | The summary sentence in 11 languages |
 | `share.js` | Draws the share picture |
-| `sample.js`, `sample-statement.csv` | Made-up demo data |
+| `sw.js`, `manifest.webmanifest` | Install and offline use |
+| `sample.js`, `sample-statement.csv` | Made-up sample data |
 
-## Server functions the page calls
+The app already calls two functions that are not written yet, and falls back when they are missing:
 
-| Call | Send | Return | Sarvam product | If missing |
-|---|---|---|---|---|
-| `POST /api/dictate` | audio | `{ heard, amount, item }` or `{ heard, items: [{ item, amount, category }] }` | Dictate, Saaras | Asks the user to type |
-| `POST /api/extract` | PDF | `{ rows: [{ date, time, payee, debit, credit }] }` | Document AI | Asks for a CSV |
-| `POST /api/speak` | `{ text, language }` | audio | Bulbul | Uses the device's voice |
+| Call | Send | Return |
+|---|---|---|
+| `POST /api/extract` | PDF | `{ rows: [{ date, time, payee, debit, credit }] }` |
+| `POST /api/speak` | `{ text, language }` | audio |
 
-Send errors as `{ error: "text for the user" }`. `/api/dictate` is in this repo; the other two need writing.
-Categories are guessed from keywords in `core.js` (Prism's job) and summaries use fixed sentences (Mayura's job).
+</details>
 
-Colours were read from sarvam.ai on 25 December 2026. Savey uses none of Sarvam's logos, artwork or fonts.
+---
+
+An independent hackathon project. The colours are inspired by [sarvam.ai](https://www.sarvam.ai); no Sarvam logos, artwork or fonts are used.
