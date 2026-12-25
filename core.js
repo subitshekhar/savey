@@ -1,7 +1,8 @@
 // All the money logic. Pure functions, no page and no network, so it can be tested on its own.
 
+import { EXEMPT, findApp, guessCat } from './categories.js';
+
 export const SMALL = 500;       // banks can skip the SMS at or below this
-export const CATS = ['Food', 'Groceries', 'Travel', 'Shopping', 'Fun', 'Health', 'Other'];
 const DAY = 86400000;
 const MONTH_DAYS = 30.44;
 
@@ -10,20 +11,6 @@ export const dayGap = (a, b) => Math.round((startOfDay(b) - startOfDay(a)) / DAY
 const sum = rows => rows.reduce((s, r) => s + r.amount, 0);
 export { sum };
 
-// --- Categories -------------------------------------------------------------
-const WORDS = {
-  Food: 'chai tea coffee lunch dinner breakfast snack snacks juice biryani vada pav dosa idli samosa mess food cafe restaurant pizza momo maggi swiggy zomato coconut',
-  Groceries: 'grocery groceries kirana stores store milk doodh sabzi vegetables fruit basket mart eggs bread',
-  Travel: 'auto cab cabs metro bus train petrol fuel uber ola rapido parking toll recharge',
-  Shopping: 'clothing clothes shoes shirt footwork amazon flipkart myntra xerox photocopies stationery',
-  Fun: 'movie movies cinema game games concert popcorn party',
-  Health: 'pharmacy medicine medicines doctor chemist gym clinic'
-};
-const LOOKUP = new Map(Object.entries(WORDS).flatMap(([c, w]) => w.split(' ').map(x => [x, c])));
-export function guessCat(text) {
-  for (const w of String(text).toLowerCase().split(/[^\p{L}]+/u)) if (LOOKUP.has(w)) return { cat: LOOKUP.get(w), sure: true };
-  return { cat: 'Other', sure: false };
-}
 export const isBill = text => /\b(rent|emi|loan|insurance|electricity|broadband)\b/i.test(text);
 
 // --- "chai bees, auto saath" ------------------------------------------------
@@ -81,7 +68,10 @@ export function parseSpend(text) {
     if (!SKIP.has(t)) words.push(t);
   }
   flush();
-  return out.map(e => ({ ...e, ...guessCat(e.item) }));
+  return out.map(e => {
+    const { app, rest } = findApp(e.item), { cat, sub } = guessCat(e.item);
+    return { ...e, item: app ? rest || `${app.toLowerCase()} order` : e.item, cat, sub, ...(app ? { app } : {}) };
+  });
 }
 
 // --- Statement --------------------------------------------------------------
@@ -168,6 +158,9 @@ export function matchStatement(rows, log) {
 
 // --- Totals and plans -------------------------------------------------------
 export const spendsOf = s => [...s.history, ...s.gaps.filter(g => g.status !== 'self')];
+// Bills and transfers are listed but never eat into the everyday limits
+export const isEveryday = r => !EXEMPT.includes(r.cat);
+const everyday = s => spendsOf(s).filter(isEveryday);
 export const inMonth = (rows, now) => rows.filter(r => { const d = new Date(r.ts); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
 
 export function goalPlan(goal, now, extraWeekly = 0) {
@@ -180,7 +173,7 @@ export function goalPlan(goal, now, extraWeekly = 0) {
 }
 
 export function safeToday(state, now) {
-  const rows = inMonth(spendsOf(state), now);
+  const rows = inMonth(everyday(state), now);
   const today = sum(rows.filter(r => dayGap(r.ts, now) === 0));
   const before = sum(rows.filter(r => dayGap(r.ts, now) > 0));
   const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -194,17 +187,17 @@ export function safeToday(state, now) {
 
 export function weekSpend(state, now) {
   const monday = startOfDay(now); monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
-  return sum(spendsOf(state).filter(r => new Date(r.ts) >= monday && new Date(r.ts) <= new Date(+startOfDay(now) + DAY - 1)));
+  return sum(everyday(state).filter(r => new Date(r.ts) >= monday && new Date(r.ts) <= new Date(+startOfDay(now) + DAY - 1)));
 }
 export function projection(state, now) {
-  const rows = inMonth(spendsOf(state), now);
+  const rows = inMonth(everyday(state), now);
   if (new Set(rows.map(r => new Date(r.ts).getDate())).size < 7) return null;   // too little to go on
   const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   return sum(rows) / now.getDate() * last;
 }
 // Running totals per day: what was logged against what really left the account
 export function runningTotals(state, now) {
-  const logged = inMonth(state.history, now), gaps = inMonth(state.gaps.filter(g => g.status !== 'self'), now);
+  const logged = inMonth(state.history.filter(isEveryday), now), gaps = inMonth(state.gaps.filter(g => g.status !== 'self' && isEveryday(g)), now);
   let a = 0, b = 0;
   return Array.from({ length: now.getDate() }, (_, i) => {
     const on = rows => sum(rows.filter(r => new Date(r.ts).getDate() === i + 1));

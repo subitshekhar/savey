@@ -35,8 +35,8 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 
 ```mermaid
 flowchart TD
-  V[Voice clip] --> D["/api/dictate"] --> S[Sarvam Dictate]
-  S --> L[Your log]
+  V[Voice clip] --> D["/api/log"] --> S[Sarvam Dictate] --> G4[Gemma 4: add, edit, delete, undo]
+  G4 --> L[Your log]
   T[Typed spend] --> L
   C[Bank statement CSV] --> M[Matching in the browser]
   L --> M
@@ -50,22 +50,23 @@ flowchart TD
 
 | Product | Job in Savey | Status |
 |---|---|---|
-| **Dictate** | Turns "forty rupees auto" into an amount and an item | In the code: [`api/dictate.js`](api/dictate.js) |
+| **Dictate** | Turns speech into text | In the code: [`lib/savey.js`](lib/savey.js) |
+| **Gemma 4** | Reads the text as spends to add, change or delete, with dates, corrections, a category and the app used | In the code: [`lib/prompt`](lib/prompt/index.js) |
 | **Document AI** | Reads PDF statements | Next. The app accepts CSV for now |
 | **Bulbul** | Reads the daily summary aloud | Next. The app uses the device's own voice for now |
-| **Prism** | Picks a category, and asks only when unsure | Next. Keywords do this for now |
 | **Mayura** | Translates the summary | Next. English and ten Indian languages use fixed sentences for now |
 
 ## Privacy
 
 - Your log and CSV statements stay in your browser. There is no account and no database.
-- Voice clips go to Sarvam through a server function, so the API key never reaches the browser. Each visitor is limited to about 20 clips every 10 minutes.
+- Voice clips go to Sarvam through a server function, so the server's API key never reaches the browser. Visitors using that shared key are limited to about 20 clips every 10 minutes.
+- A visitor can add their own Sarvam key in Settings. It stays in their browser, goes with each voice clip, and is never stored or logged by the server.
 - The sample statement and everyone in it are made up.
 - The share picture never shows shop names, and hides amounts unless you turn them on.
 
 ## Run it yourself
 
-You need Node 20 or later and Python 3. There is nothing to install or build.
+You need Node 18 or later. There is nothing to install or build.
 
 ```bash
 git clone https://github.com/subitshekhar/savey.git
@@ -74,7 +75,7 @@ npm start   # http://localhost:4173
 npm test
 ```
 
-`npm start` runs everything except voice. For voice, import the repo into Vercel, add your key as `SARVAM_API_KEY`, and deploy.
+For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) before `npm start`. On Vercel, add it as an environment variable to give every visitor voice, or leave it out and let people add their own key in Settings.
 
 <details>
 <summary>Files and server functions</summary>
@@ -83,7 +84,10 @@ npm test
 |---|---|
 | `core.js` | Statement parsing, matching, totals, safe to spend, goal dates |
 | `app.js`, `style.css`, `index.html` | The screens |
-| `api/dictate.js` | Sends a voice clip to Sarvam Dictate |
+| `api/log.js`, `lib/` | Voice server: speech to text, then add, edit, delete or undo |
+| `dev.js` | Runs the app and voice server on your computer |
+| `categories.js` | The categories, subcategories and shopping apps, and the keywords for typed spends |
+| `changes.js` | Finds and changes the spends you describe |
 | `guess.js` | Guesses a payment from its time and place |
 | `languages.js` | The summary sentence in 11 languages |
 | `share.js` | Draws the share picture |

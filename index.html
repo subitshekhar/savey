@@ -79,7 +79,8 @@
         <div id="chart" class="chart"></div>
         <details class="plain" id="figures"><summary>See the daily figures</summary><div class="scroll"><table id="chart-table"></table></div></details>
       </div>
-      <section aria-labelledby="cat-title"><h2 id="cat-title">Where it went</h2><ul id="cats" class="cats"></ul></section>
+      <section aria-labelledby="cat-title"><h2 id="cat-title">Where it went</h2><ul id="cats" class="cats"></ul>
+        <div id="where-box" hidden><h2>Where you bought it</h2><ul id="where" class="cats"></ul></div></section>
       <section aria-labelledby="log-title" class="log-area">
         <div class="row-head"><h2 id="log-title"></h2><button id="clear-filter" class="text" hidden>Show everything</button></div>
         <div id="log"></div>
@@ -95,6 +96,7 @@
     <ul class="rows">
       <li><button id="set-plan"><b>Income, bills and daily limit</b><span id="set-plan-now"></span></button></li>
       <li><button id="set-upload"><b>Add a bank statement</b><span>CSV or PDF</span></button></li>
+      <li><button id="set-key"><b>Sarvam API key</b><span id="set-key-now"></span></button></li>
       <li><button id="set-mode"><b id="set-mode-title"></b><span id="set-mode-sub"></span></button></li>
       <li id="install-row"><button id="install"><b>Install Savey</b><span>Opens from your home screen, full screen</span></button></li>
       <li><button id="export"><b>Download my data</b><span>One JSON file</span></button></li>
@@ -105,7 +107,7 @@
       <p class="muted">Savey guesses the payment from the time and place, using made-up history.</p>
       <div id="scene-list" class="chips"></div>
     </div>
-    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF statements go to Sarvam to be read.</p>
+    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF statements go to Sarvam to be read. An API key you add stays in this browser and is sent with each voice clip.</p>
   </section>
 </main>
 

@@ -1,6 +1,6 @@
 // Network first, so a new deploy shows at once; the saved copy is only used offline.
-const CACHE = 'savey-v2';
-const SHELL = ['/', '/style.css', '/app.js', '/core.js', '/guess.js', '/languages.js', '/share.js', '/sample.js', '/sample-statement.csv', '/icon.svg', '/manifest.webmanifest'];
+const CACHE = 'savey-v5';
+const SHELL = ['/', '/style.css', '/app.js', '/core.js', '/changes.js', '/categories.js', '/guess.js', '/languages.js', '/share.js', '/sample.js', '/sample-statement.csv', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('savey-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
