@@ -9,9 +9,10 @@ Savey compares your bank statement with your spending log and finds the small UP
 **Demo video (1:24)**
 
 
-https://github.com/user-attachments/assets/2ac8ac75-9a4c-4afe-90f7-347d1ca940fd
+https://github.com/user-attachments/assets/f158f91f-9c37-491e-9299-42b62fb6a1fd
 
 
+A closer look at Savey: missing payments, today's budget, spending insights and your savings goal.
 
 
 <p>
