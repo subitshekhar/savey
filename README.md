@@ -2,14 +2,14 @@
 
 **Your bank ghosted you on ₹2,340. Savey found it.**
 
-Savey compares your bank statement with your spending log and finds the small UPI payments you forgot. You say what each one was, and it works out what you can safely spend today.
+Savey compares your bank statement with your spending log and finds the small UPI payments you forgot. You say what each one was, and it works out what you can safely spend today and how you are doing this month.
 
 **[Open the app](https://savey-tawny.vercel.app)**. It starts with sample data, so there is nothing to sign up for or upload. Built for the Save More Money track of the Sarvam year-end hackathon.
 
 <p>
-  <img src="docs/missing.png" width="24%" alt="Missing screen: 23 small payments shown as chat bubbles, 9 of them named, with a question about a ₹60 auto ride">
-  <img src="docs/today.png" width="24%" alt="Today screen: ₹566 safe to spend today, with weekly and monthly limits">
-  <img src="docs/spends.png" width="24%" alt="Spends screen: ₹8,604 logged against ₹11,693 really spent, with the gap shaded orange">
+  <img src="docs/missing.png" width="24%" alt="Missing screen: 23 small payments shown as chat bubbles, with a question about a ₹20 payment to a tea stall">
+  <img src="docs/today.png" width="24%" alt="Today screen: ₹566 safe to spend today in green, with weekly and monthly limits">
+  <img src="docs/spends.png" width="24%" alt="Spends screen: three score rings (within limit 64, tracked 74, goal safe 100) above a ring chart of categories">
   <img src="docs/goal.png" width="24%" alt="Goal screen: ₹4,000 of ₹24,000 saved for a Goa trip, with a slider showing how much sooner you could finish">
 </p>
 
@@ -31,20 +31,35 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 1. **Log.** Say or type a spend, in English, Hindi or a mix.
 2. **Find.** Add a bank statement. Savey lists every payment that isn't in your log.
 3. **Explain.** Answer once for every payment to the same shop, or mark one you don't recognise so you can check it with your bank.
-4. **Act.** See what is safe to spend today, where the money went, and what the gaps cost your goal.
+4. **Act.** See what is safe to spend today, where the money went, and what the gaps cost your goal. The number on Today is green while you have money left, and coral with a minus sign once you overspend.
+
+## The three rings
+
+The Spends screen opens with three scores out of 100 for the current month. A fuller ring is always better, and each says Good (75 and up), Watch (50 to 74) or Low. Tap one for the detail behind it.
+
+| Ring | What it answers | Tap to see |
+|---|---|---|
+| **Within limit** | On how many days did you stay under your daily amount? | A calendar of the month, with what you bought on any day |
+| **Tracked** | How much of your spending do you know the purpose of? | The biggest untracked payments, ready to name |
+| **Goal safe** | Will what is likely left at month end cover your goal? | The two amounts side by side |
+
+The daily amount here is the month's everyday budget divided by its days. Today's figure is what is left divided by the days remaining, so the two can differ.
+
+Below the rings, three pictures show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
 
 ```mermaid
 flowchart TD
   V[Voice clip] --> D["/api/log"] --> S[Sarvam Dictate] --> G4[Gemma 4: add, edit, delete, undo]
   G4 --> L[Your log]
   T[Typed spend] --> L
+  P[PDF or photo statement] --> E["/api/extract"] --> DA[Sarvam Document AI] --> M
   C[Bank statement CSV] --> M[Matching in the browser]
   L --> M
   M --> G[Missing payments]
-  G --> A[Safe to spend, chart, goal]
+  G --> A[Safe to spend, scores, goal]
 ```
 
-**No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
+**No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js), and the scores are in [`insights.js`](insights.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
 
 ## Sarvam products
 
@@ -52,15 +67,14 @@ flowchart TD
 |---|---|---|
 | **Dictate** | Turns speech into text | In the code: [`lib/savey.js`](lib/savey.js) |
 | **Gemma 4** | Reads the text as spends to add, change or delete, with dates, corrections, a category and the app used | In the code: [`lib/prompt`](lib/prompt/index.js) |
-| **Document AI** | Reads PDF statements | Next. The app accepts CSV for now |
-| **Bulbul** | Reads the daily summary aloud | Next. The app uses the device's own voice for now |
-| **Mayura** | Translates the summary | Next. English and ten Indian languages use fixed sentences for now |
+| **Document AI** | Reads PDF and photo statements (Extract) | In the code: [`lib/extract.js`](lib/extract.js). Tested on made-up statements only |
 
 ## Privacy
 
 - Your log and CSV statements stay in your browser. There is no account and no database.
+- PDF and photo statements go to Sarvam through a server function. Sarvam keeps files for about 8 days. Password-protected PDFs need an unlocked copy.
 - Voice clips go to Sarvam through a server function, so the server's API key never reaches the browser. Visitors using that shared key are limited to about 20 clips every 10 minutes.
-- A visitor can add their own Sarvam key in Settings. It stays in their browser, goes with each voice clip, and is never stored or logged by the server.
+- A visitor can add their own Sarvam key in Settings. It stays in their browser, goes with each voice clip or statement, and is never stored or logged by the server.
 - The sample statement and everyone in it are made up.
 - The share picture never shows shop names, and hides amounts unless you turn them on.
 
@@ -86,20 +100,16 @@ For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) befor
 | `app.js`, `style.css`, `index.html` | The screens |
 | `api/log.js`, `lib/` | Voice server: speech to text, then add, edit, delete or undo |
 | `dev.js` | Runs the app and voice server on your computer |
+| `statement.js` | Cleans UPI narrations and checks each row against the running balance |
+| `api/extract.js`, `lib/extract.js` | Sends a PDF or photo to Sarvam and collects the rows |
+| `lib/limit.js` | Per-visitor limits on the shared key |
 | `categories.js` | The categories, subcategories and shopping apps, and the keywords for typed spends |
+| `insights.js` | The sums behind the three rings and three pictures on the Spends screen |
 | `changes.js` | Finds and changes the spends you describe |
 | `guess.js` | Guesses a payment from its time and place |
-| `languages.js` | The summary sentence in 11 languages |
 | `share.js` | Draws the share picture |
 | `sw.js`, `manifest.webmanifest` | Install and offline use |
 | `sample.js`, `sample-statement.csv` | Made-up sample data |
-
-The app already calls two functions that are not written yet, and falls back when they are missing:
-
-| Call | Send | Return |
-|---|---|---|
-| `POST /api/extract` | PDF | `{ rows: [{ date, time, payee, debit, credit }] }` |
-| `POST /api/speak` | `{ text, language }` | audio |
 
 </details>
 
