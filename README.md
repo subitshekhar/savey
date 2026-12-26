@@ -6,6 +6,14 @@ Savey compares your bank statement with your spending log and finds the small UP
 
 **[Open the app](https://savey-tawny.vercel.app)**. It starts with sample data, so there is nothing to sign up for or upload. Built for the Save More Money track of the Sarvam year-end hackathon.
 
+**Demo video (1:24)**
+
+
+https://github.com/user-attachments/assets/2ac8ac75-9a4c-4afe-90f7-347d1ca940fd
+
+
+
+
 <p>
   <img src="docs/missing.png" width="24%" alt="Missing screen: 23 small payments shown as chat bubbles, with a question about a ₹20 payment to a tea stall">
   <img src="docs/today.png" width="24%" alt="Today screen: ₹566 safe to spend today in green, with weekly and monthly limits">
@@ -113,6 +121,3 @@ For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) befor
 
 </details>
 
----
-
-An independent hackathon project. The colours are inspired by [sarvam.ai](https://www.sarvam.ai); no Sarvam logos, artwork or fonts are used.
