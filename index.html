@@ -48,11 +48,6 @@
         <div id="meters" class="card meters"></div>
       </div>
       <a id="nudge" class="card nudge" href="#missing"></a>
-      <section class="card speak" aria-label="Spoken summary">
-        <p id="say" class="say"></p>
-        <div class="speak-row"><label class="sr" for="lang">Summary language</label><select id="lang"></select><button id="play" class="btn quiet">Hear it</button></div>
-        <p id="say-status" class="small muted" role="status"></p>
-      </section>
       <section class="today-list" aria-labelledby="today-title">
         <div class="row-head"><h2 id="today-title">Spent today</h2><a class="text" href="#spends">See all</a></div>
         <div id="today-log"></div>
@@ -71,16 +66,33 @@
     <div id="ask" class="ask" role="region" aria-labelledby="ask-title" hidden></div>
   </section>
 
-  <section class="screen" id="screen-spends" aria-labelledby="gap-title" hidden>
-    <h1 id="gap-title" tabindex="-1"></h1>
+  <section class="screen" id="screen-spends" aria-labelledby="score-title" hidden>
+    <h1 id="score-title" tabindex="-1">This month</h1>
+    <div id="rings" class="rings" role="group" aria-label="This month’s three scores"></div>
+    <div id="ring-panel" class="card ring-panel" role="region" aria-live="polite" hidden></div>
+    <div class="spends-head">
+      <h2 id="gap-title"></h2>
+      <div id="period" class="seg" role="group" aria-label="Time span"></div>
+    </div>
     <p id="gap-sub" class="lede"></p>
+    <div id="cat-chips" class="filters" role="group" aria-label="Show one category"></div>
     <div class="spends-grid">
-      <div class="card">
-        <div id="chart" class="chart"></div>
-        <details class="plain" id="figures"><summary>See the daily figures</summary><div class="scroll"><table id="chart-table"></table></div></details>
-      </div>
-      <section aria-labelledby="cat-title"><h2 id="cat-title">Where it went</h2><ul id="cats" class="cats"></ul>
-        <div id="where-box" hidden><h2>Where you bought it</h2><ul id="where" class="cats"></ul></div></section>
+      <section class="card viz where" aria-labelledby="ring-title">
+        <p class="viz-label">Where it goes</p>
+        <h2 id="ring-title"></h2>
+        <div id="ring"></div>
+      </section>
+      <section class="card viz" aria-labelledby="days-title">
+        <p class="viz-label">When you spend</p>
+        <h2 id="days-title"></h2>
+        <div id="days" class="days" role="group" aria-label="Average spend for each day of the week"></div>
+        <p id="days-sub" class="small muted"></p>
+      </section>
+      <section class="card viz" aria-labelledby="apps-title">
+        <p class="viz-label">Apps you pay</p>
+        <h2 id="apps-title"></h2>
+        <ul id="apps" class="apps"></ul>
+      </section>
       <section aria-labelledby="log-title" class="log-area">
         <div class="row-head"><h2 id="log-title"></h2><button id="clear-filter" class="text" hidden>Show everything</button></div>
         <div id="log"></div>
@@ -95,7 +107,7 @@
     <h1 id="set-title" tabindex="-1">Settings</h1>
     <ul class="rows">
       <li><button id="set-plan"><b>Income, bills and daily limit</b><span id="set-plan-now"></span></button></li>
-      <li><button id="set-upload"><b>Add a bank statement</b><span>CSV or PDF</span></button></li>
+      <li><button id="set-upload"><b>Add a bank statement</b><span>PDF, photo or CSV</span></button></li>
       <li><button id="set-key"><b>Sarvam API key</b><span id="set-key-now"></span></button></li>
       <li><button id="set-mode"><b id="set-mode-title"></b><span id="set-mode-sub"></span></button></li>
       <li id="install-row"><button id="install"><b>Install Savey</b><span>Opens from your home screen, full screen</span></button></li>
@@ -107,13 +119,13 @@
       <p class="muted">Savey guesses the payment from the time and place, using made-up history.</p>
       <div id="scene-list" class="chips"></div>
     </div>
-    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF statements go to Sarvam to be read. An API key you add stays in this browser and is sent with each voice clip.</p>
+    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF or photo statements go to Sarvam to be read. An API key you add stays in this browser and is sent with each of them.</p>
   </section>
 </main>
 
 <div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="undo" class="text">Undo</button></div>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
-<input id="file" type="file" accept=".csv,.pdf,text/csv,application/pdf" hidden>
+<input id="file" type="file" accept=".csv,.pdf,.png,.jpg,.jpeg,text/csv,application/pdf,image/png,image/jpeg" hidden>
 <noscript>Savey needs JavaScript to match your statement.</noscript>
 <script type="module" src="/app.js"></script>
 </body>

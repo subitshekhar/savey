@@ -1,6 +1,7 @@
 // All the money logic. Pure functions, no page and no network, so it can be tested on its own.
 
 import { EXEMPT, findApp, guessCat } from './categories.js';
+import { cleanPayee, isFixed } from './statement.js';
 
 export const SMALL = 500;       // banks can skip the SMS at or below this
 const DAY = 86400000;
@@ -96,13 +97,14 @@ export function parseDate(s, time = '') {
   if ((x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) [y, m, d] = [+x[1], +x[2], +x[3]];
   else if ((x = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/))) [d, m, y] = [+x[1], +x[2], +x[3]];
   else if ((x = s.match(/^(\d{1,2})[ -]([a-z]{3})[a-z]*[ ,-]*(\d{2,4})/i))) [d, m, y] = [+x[1], MON.indexOf(x[2].toLowerCase()) + 1, +x[3]];
+  else if ((x = s.match(/^([a-z]{3})[a-z]* (\d{1,2}),? (\d{4})/i))) [m, d, y] = [MON.indexOf(x[1].toLowerCase()) + 1, +x[2], +x[3]];
   else return null;
   if (y < 100) y += 2000;
   const t = time.match(/^(\d{1,2}):(\d{2})/);
   const date = new Date(y, m - 1, d, t ? +t[1] : 12, t ? +t[2] : 0);
   return m >= 1 && date.getMonth() === m - 1 && date.getDate() === d ? date : null;
 }
-const money = s => Math.abs(parseFloat(String(s ?? '').replace(/[₹,\s]/g, ''))) || 0;
+export const money = s => Math.abs(parseFloat(String(s ?? '').replace(/[₹,\s]/g, ''))) || 0;
 
 export function parseStatement(text) {
   const rows = csvRows(text);
@@ -125,7 +127,7 @@ export function parseStatement(text) {
       const isCredit = col.type >= 0 ? /^c/i.test(r[col.type]) : !/^-|dr/i.test(r[col.amount]) && /cr/i.test(r[col.amount]);
       if (isCredit) credit = v; else debit = v;
     }
-    if (debit || credit) out.push({ ts: date.toISOString(), hasTime: col.time >= 0 && !!r[col.time], payee: r[col.payee] || 'Unknown payee', amount: debit || credit, credit: !debit });
+    if (debit || credit) out.push({ ts: date.toISOString(), hasTime: col.time >= 0 && !!r[col.time], payee: cleanPayee(r[col.payee]), amount: debit || credit, credit: !debit, ...(isFixed(r[col.payee]) ? { bill: true } : {}) });
   }
   if (!out.length) throw new Error('No payments found in that file. Check that it covers at least one payment.');
   return out;
@@ -136,7 +138,7 @@ export function matchStatement(rows, log) {
   const free = new Set(log.map(e => e.id));
   const result = { matched: [], missing: [], bills: [], credits: [], read: rows.length };
   let open = [];
-  for (const r of rows) (r.credit ? result.credits : isBill(r.payee) ? result.bills : open).push(r);
+  for (const r of rows) (r.credit ? result.credits : r.bill || isBill(r.payee) ? result.bills : open).push(r);
   for (const reach of [0, 1]) {
     open = open.filter(r => {
       const hit = log.filter(e => free.has(e.id) && e.amount === r.amount && Math.abs(dayGap(e.ts, r.ts)) <= reach)
