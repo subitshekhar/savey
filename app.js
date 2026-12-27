@@ -46,8 +46,15 @@ function catSelect(now, label, pick) {
 }
 
 // --- State. Sample and real data never share a key --------------------------
-const REAL = 'savey.v1', SAMPLE = 'savey.sample.v3';
-const blank = () => ({ limit: 500, history: [], pending: [], gaps: [], rules: {}, profile: null, goal: null, receipt: null, undo: [] });
+const REAL = 'savey.v1', SAMPLE = 'savey.sample.v4';
+const blank = () => ({ monthly: 0, history: [], pending: [], gaps: [], rules: {}, goal: null, receipt: null, undo: [] });
+// Older data had income, bills and a daily limit. They become the one monthly limit.
+function upgrade(data) {
+  const s = migrate(data);
+  if (!s.monthly) s.monthly = s.profile ? s.profile.income - s.profile.fixed : (s.limit || 500) * 30;
+  delete s.profile; delete s.limit;
+  return s;
+}
 let isSample = false, state = blank();
 let selected = null, filter = null, period = 'month', only = null, showAll = false, arrive = true, justDone = new Set();
 const now = () => isSample ? new Date(sample.SAMPLE_NOW) : new Date();
@@ -63,12 +70,12 @@ async function openSample(fresh) {
   if (!next) {
     const res = await fetch('/sample-statement.csv');
     if (!res.ok) throw new Error('sample');
-    next = { ...blank(), history: sample.sampleLog(), profile: sample.sampleProfile, goal: { ...sample.sampleGoal } };
+    next = { ...blank(), history: sample.sampleLog(), monthly: sample.sampleMonthly, goal: { ...sample.sampleGoal } };
     absorb(next, core.parseStatement(await res.text()));
   }
-  isSample = true; state = migrate(next); reset();
+  isSample = true; state = upgrade(next); reset();
 }
-function openReal() { isSample = false; state = migrate({ ...blank(), ...(read(localStorage, REAL) || {}) }); reset(); }
+function openReal() { isSample = false; state = upgrade({ ...blank(), ...(read(localStorage, REAL) || {}) }); reset(); }
 function reset() { selected = null; openRing = null; filter = null; only = null; period = 'month'; showAll = false; arrive = true; $('toast').hidden = true; stopVoice(true); save(); render(); }
 
 // Adds a statement to a state: matched rows teach payee rules, unmatched ones become gaps
@@ -102,7 +109,7 @@ function change(text, fn) {
 function undoLast() {
   const stack = state.undo || [], step = stack.pop();
   if (!step) return null;
-  state = migrate({ ...blank(), ...JSON.parse(step.data), undo: stack });
+  state = upgrade({ ...blank(), ...JSON.parse(step.data), undo: stack });
   selected = null; save(); render();
   return step.text;
 }
@@ -272,12 +279,9 @@ function renderSafe() {
   $('safe-title').textContent = over ? 'Over for today by' : 'Safe to spend today';
   $('safe-num').textContent = (over ? '−' : '') + rs(Math.abs(left));
   $('safe-num').className = `safe-num${over ? ' over' : left > 0 ? ' left' : ''}`;
-  $('safe-sub').replaceChildren(`${rs(s.today)} spent so far today. `, s.mode === 'limit' ? h('button', { class: 'text', onclick: openPlan }, 'Set income and bills') : h('button', { class: 'text', onclick: openPlan }, 'Edit plan'));
-  const lines = s.mode === 'plan'
-    ? [['Income', rs(state.profile.income)], ['Fixed bills', '-' + rs(state.profile.fixed)], state.goal && [`Kept for ${state.goal.name}`, '-' + rs(s.goal)], ['Spent before today', '-' + rs(s.before)], [`Left for ${plural(s.daysLeft, 'day')}`, rs(s.budget - s.before), 1], ['Per day', rs(s.allowance)], ['Spent today', '-' + rs(s.today)]].filter(Boolean)
-    : [['Daily limit', rs(s.allowance)], ['Spent today', '-' + rs(s.today)]];
-  $('work-list').replaceChildren(...lines.flatMap(([a, b, line]) => [h('dt', { class: line ? 'sumline' : '' }, a), h('dd', { class: line ? 'sumline' : '' }, b)]));
-
+  const saved = Math.round(core.savings(state, now()).month);
+  $('safe-sub').replaceChildren(`${rs(s.today)} spent of ${rs(s.allowance)} today. `, h('button', { class: 'text', onclick: openPlan }, 'Change limit'),
+    h('span', { class: 'saved-line' }, `${saved < 0 ? 'Over limit' : 'Saved'} this month: `, h('b', { class: saved < 0 ? 'down' : 'up' }, rs(Math.abs(saved)))));
   const month = s.before + s.today, week = core.weekSpend(state, now());
   const weekLimit = s.budget / s.lastDay * 7;
   $('meters').replaceChildren(...[['This week', week, weekLimit, 'Resets Monday'], ['This month', month, s.budget, `Resets 1 ${new Date(now().getFullYear(), now().getMonth() + 1, 1).toLocaleDateString('en-IN', { month: 'short' })}`]].map(([name, v, max, note]) => {
@@ -285,7 +289,15 @@ function renderSafe() {
     return h('div', { class: 'meter' }, h('p', {}, h('b', {}, name), `${rs(v)} of ${rs(Math.max(0, max))}`),
       h('div', { class: 'track' }, h('i', { class: pct > 100 ? 'over' : pct > 0 ? 'some' : '', style: `width:${Math.min(100, pct)}%` })),
       h('p', {}, h('span', {}, pct > 100 ? `${rs(v - max)} over` : `${Math.round(pct)}% used`), h('span', {}, note)));
-  }));
+  }), goalMeter());
+}
+function goalMeter() {
+  const g = core.filledGoal(state, now());
+  if (!g) return h('div', { class: 'meter' }, h('p', {}, h('b', {}, 'Saving goal'), h('button', { class: 'text', onclick: openGoal }, 'Set a goal')));
+  const pct = Math.min(100, g.saved / g.amount * 100), left = g.amount - g.saved;
+  return h('div', { class: 'meter' }, h('p', {}, h('b', {}, g.name), `${rs(g.saved)} of ${rs(g.amount)}`),
+    h('div', { class: 'track' }, h('i', { class: pct > 0 ? 'goal some' : 'goal', style: `width:${pct}%` })),
+    h('p', {}, h('span', {}, left > 0 ? `${Math.floor(pct)}% saved` : 'Goal reached'), h('span', {}, left > 0 ? `${rs(left)} to go` : '')));
 }
 
 // --- Three rings: the month at a glance ---------------------------------------
@@ -293,13 +305,16 @@ let openRing = null, pickedDay = null;
 const WORDS_FOR = { good: 'Good', watch: 'Watch', low: 'Low' };
 const RING_NAMES = { limit: 'Within limit', named: 'Tracked', goal: 'Goal safe' };
 const monthDay = d => new Date(now().getFullYear(), now().getMonth(), d);
+// The goal is either on track or not, whatever its score
+const toneOf = (key, x) => key !== 'goal' || x.score === null ? grade(x.score) : x.left >= x.need ? 'good' : x.score >= 50 ? 'watch' : 'low';
+const wordFor = (key, x) => key !== 'goal' ? WORDS_FOR[toneOf(key, x)] : x.left >= x.need ? 'On track' : 'Off track';
 
 function scores() {
   const limit = limitScore(state, now()), named = namedScore(state, now()), goal = goalScore(state, now());
   return {
     limit: { ...limit, note: limit.score === null ? 'Add a spend' : `${limit.within} of ${plural(limit.days.length, 'day')}` },
     named: { ...named, note: named.score === null ? 'Add a spend' : named.unnamed ? `${rs(named.unnamed)} untracked` : 'All tracked' },
-    goal: { ...goal, note: goal.score === null ? { plan: 'Add income', goal: 'Set a goal', days: 'Needs 7 days' }[goal.missing] : goal.left >= goal.need ? `${rs(goal.left - goal.need)} to spare` : `${rs(goal.need - goal.left)} short` }
+    goal: { ...goal, note: goal.score === null ? { goal: 'Set a goal', days: 'Needs 7 days' }[goal.missing] : goal.left >= goal.need ? `${rs(goal.left - goal.need)} to spare` : `${rs(goal.need - goal.left)} short` }
   };
 }
 function ringSvg(score, missing) {
@@ -308,20 +323,21 @@ function ringSvg(score, missing) {
   const svg = s('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }), circle = { cx: 50, cy: 50, r: 42 };
   svg.append(s('circle', { ...circle, class: 'ring-track' }));
   if (score) svg.append(s('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 50 50)', 'stroke-dasharray': `${score} 100`, ...(score === 100 ? { 'stroke-linecap': 'butt' } : {}) }));
-  svg.append(s('text', { x: 50, y: 61, 'text-anchor': 'middle' }, score ?? (missing === 'plan' || missing === 'goal' ? '+' : '–')));
+  svg.append(s('text', { x: 50, y: 61, 'text-anchor': 'middle' }, score ?? (missing === 'goal' ? '+' : '–')));
   return svg;
 }
 function renderScores() {
   const all = scores();
   $('score-title').textContent = now().toLocaleDateString('en-IN', { month: 'long' });
   $('rings').replaceChildren(...Object.entries(all).map(([key, x]) => h('button', {
-    class: `ring ${grade(x.score)}`, 'data-key': key, 'aria-expanded': String(openRing === key), 'aria-controls': 'ring-panel',
-    'aria-label': `${RING_NAMES[key]}: ${x.score === null ? 'no score yet' : `${x.score} out of 100, ${WORDS_FOR[grade(x.score)]}`}. ${x.note}. Show details.`,
+    class: `ring ${toneOf(key, x)}`, 'data-key': key, 'aria-expanded': String(openRing === key), 'aria-controls': 'ring-panel',
+    'aria-label': `${RING_NAMES[key]}: ${x.score === null ? 'no score yet' : `${x.score} out of 100, ${wordFor(key, x)}`}. ${x.note}.${x.missing === 'goal' ? '' : ' Show details.'}`,
     onclick: () => toggleRing(key)
-  }, ringSvg(x.score, x.missing), h('b', {}, RING_NAMES[key]), x.score !== null && h('em', {}, WORDS_FOR[grade(x.score)]), h('small', {}, x.note))));
+  }, ringSvg(x.score, x.missing), h('b', {}, RING_NAMES[key]), x.score !== null && h('em', {}, wordFor(key, x)), h('small', {}, x.note))));
   renderPanel(all);
 }
 function toggleRing(key) {
+  if (key === 'goal' && !state.goal) return openGoal();   // same form as the goal bar below
   openRing = openRing === key ? null : key; pickedDay = null;
   for (const b of $('rings').children) b.setAttribute('aria-expanded', String(b.dataset.key === openRing));
   renderPanel(scores());
@@ -375,17 +391,16 @@ function namedPanel(x) {
 
 // Two bars on one scale: what will be left, and what the goal needs
 function goalPanel(x) {
-  if (x.missing === 'plan') return [panelHead('Add your income to see this'), action('Add income and bills', openPlan)];
-  if (x.missing === 'goal') return [panelHead('Pick something to save for'), action('Set a goal', () => go('goal'))];
+  if (x.missing === 'goal') return [panelHead('Pick something to save for'), action('Set a goal', openGoal)];
   if (x.missing === 'days') return [panelHead('Ready after 7 days of spends')];
   const ok = x.left >= x.need, max = Math.max(x.left, x.need, 1);
   const line = (label, v, cls) => h('div', { class: `level ${cls}` }, h('p', {}, h('span', {}, label), h('b', {}, rs(v))), h('div', { class: 'track' }, h('i', { style: `width:${Math.max(0, v) / max * 100}%` })));
   const daysLeft = x.lastDay - now().getDate();
   const trim = daysLeft ? Math.ceil((x.need - x.left) / daysLeft) : 0;
   return [panelHead(ok ? `${state.goal.name} is on track` : trim ? `Spend ${rs(trim)} less a day` : `${state.goal.name} is short this month`),
-    line('Likely left at month end', x.left, ok ? 'good' : 'low'),
+    line('Likely saved this month', x.left, ok ? 'good' : 'low'),
     line(`${state.goal.name} needs this month`, x.need, 'need'),
-    h('details', {}, h('summary', {}, 'How this is worked out'), h('dl', {}, [['Income minus fixed bills', rs(x.room)], ['Likely everyday spending', '-' + rs(x.spend)], ['Likely left', rs(x.left)]].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])))];
+    h('details', {}, h('summary', {}, 'How this is worked out'), h('dl', {}, [['Monthly limit', rs(x.room)], ['Likely spending', '-' + rs(x.spend)], ['Likely saved', rs(x.left)]].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])))];
 }
 
 // --- Spends: three pictures of the same money ---------------------------------
@@ -511,25 +526,27 @@ let cut = 200;
 function renderGoal() {
   const g = state.goal, box = $('goal');
   if (!g) {
-    return box.replaceChildren(h('h1', { id: 'goal-title', tabIndex: -1 }, 'What are you saving for?'), h('p', { class: 'muted' }, 'Set one goal and Savey works out what’s safe to spend each day.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: openGoal }, 'Set a goal')));
+    return box.replaceChildren(h('h1', { id: 'goal-title', tabIndex: -1 }, 'What are you saving for?'), h('p', { class: 'muted' }, 'What you don’t spend under your limit goes into it.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: openGoal }, 'Set a goal')));
   }
-  const p = core.goalPlan(g, now()), missing = sum(smallGaps()), byDate = shortDate(g.by + 'T12:00', { year: 'numeric' });
+  const filled = core.filledGoal(state, now()), fromLimit = filled.saved - g.saved;
+  const p = core.goalPlan(filled, now()), missing = sum(smallGaps()), byDate = g.by ? shortDate(g.by + 'T12:00', { year: 'numeric' }) : 'the end of the month';
   const out = h('output', {}), amount = h('span');
   const slide = h('input', { type: 'range', min: 0, max: 1000, step: 50, value: cut, id: 'cut', oninput: e => { cut = +e.target.value; tell(); } });
   const tell = () => {
     amount.textContent = `Spend ${rs(cut)} less a week`;
     slide.setAttribute('aria-valuetext', `${rs(cut)} less a week`);
-    const n = core.goalPlan(g, now(), cut).sooner;
+    const n = core.goalPlan(filled, now(), cut).sooner;
     out.textContent = cut && n > 0 ? `You get there ${plural(n, 'day')} sooner` : 'You get there on the day you picked';
   };
   tell();
   box.replaceChildren(...[
     h('h1', { id: 'goal-title', tabIndex: -1 }, p.left ? g.name : `${g.name} is fully saved`),
     h('div', { class: 'card' },
-      h('p', { class: 'big' }, rs(g.saved), h('small', {}, ` of ${rs(g.amount)}`)),
-      h('div', { class: 'track' }, h('i', { style: `width:${Math.min(100, g.saved / g.amount * 100)}%` })),
+      h('p', { class: 'big' }, rs(filled.saved), h('small', {}, ` of ${rs(g.amount)}`)),
+      h('div', { class: 'track' }, h('i', { style: `width:${Math.min(100, filled.saved / g.amount * 100)}%` })),
+      fromLimit > 0 ? h('p', { class: 'muted' }, `${rs(fromLimit)} came from staying under your limit.`) : '',
       p.left > 0 ? h('p', {}, `Put aside ${rs(p.perMonth)} a month to finish by ${byDate}.`) : '',
-      h('div', { class: 'acts' }, p.left > 0 && h('button', { class: 'btn solid', onclick: openPutAside }, 'I put money aside'), h('button', { class: 'text', onclick: openGoal }, 'Edit goal'))),
+      h('div', { class: 'acts' }, h('button', { class: 'text', onclick: openGoal }, 'Edit goal'))),
     p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide, out),
     p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `The ${rs(missing)} missing from your log is worth ${plural(Math.round(missing / p.perDay), 'day')} of saving for this.`), h('a', { class: 'text', href: '#missing' }, 'See those payments'))
   ].filter(Boolean));
@@ -773,27 +790,37 @@ function openUpload() {
 
 const num = (label, value, props = {}) => { const input = h('input', { type: 'number', inputMode: 'numeric', min: 0, value: value ?? '', ...props }); return { input, el: h('label', {}, label, input) }; };
 function openPlan() {
-  const a = num('Income each month (₹)', state.profile?.income), b = num('Rent, EMIs and other fixed bills (₹)', state.profile?.fixed), c = num('Daily limit if you leave income empty (₹)', state.limit, { min: 1, required: true });
+  const days = core.monthDays(now());
+  const day = num('Each day (₹)', Math.round(state.monthly / days), { min: 1, required: true });
+  const month = num('Each month (₹)', state.monthly, { min: 1, required: true });
+  day.input.oninput = () => { month.input.value = day.input.value ? Math.round(day.input.value * days) : ''; };
+  month.input.oninput = () => { day.input.value = month.input.value ? Math.round(month.input.value / days) : ''; };
   const err = h('p', { class: 'err', role: 'alert' });
-  openSheet('Your plan', h('form', { onsubmit: e => {
-    e.preventDefault(); const income = +a.input.value, fixed = +b.input.value;
-    if (income && fixed >= income) { err.textContent = 'Fixed bills are as big as your income. Check both amounts.'; return; }
-    sheet.close(); change('Plan saved', () => { state.profile = income ? { income, fixed } : null; state.limit = +c.input.value; });
-  } }, h('p', { class: 'muted' }, 'These stay in this browser.'), a.el, b.el, c.el, err, h('button', { class: 'btn solid' }, 'Save plan')));
+  openSheet('Spending limit', h('form', { onsubmit: e => {
+    e.preventDefault(); const v = Math.round(+month.input.value);
+    if (state.goal && v < state.goal.amount) { err.textContent = `Your goal is ${rs(state.goal.amount)}. The monthly limit can’t be less.`; return; }
+    sheet.close(); change('Limit saved', () => { state.monthly = v; });
+  } }, h('p', { class: 'muted' }, 'Fill either one. Leave out rent and bills.'), month.el, day.el, err, h('button', { class: 'btn solid' }, 'Save')));
+}
+// Made-up spends for this month, so the limit and savings can be tried. Removing them puts the old limit back.
+const hasDemo = () => state.history.some(r => r.source === 'demo');
+function toggleDemo() {
+  if (hasDemo()) change('Sample spends removed', () => { state.history = state.history.filter(r => r.source !== 'demo'); state.monthly = state.before || state.monthly; delete state.before; });
+  else change('Sample spends added', () => { state.before = state.monthly; state.monthly = 1000 * core.monthDays(now()); state.history.push(...sample.monthSpends(now())); });
+  go('today');
 }
 function openGoal() {
   const g = state.goal, tomorrow = new Date(+now() + 86400000), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const name = h('input', { type: 'text', required: true, maxLength: 30, value: g?.name || '', placeholder: 'Goa trip' }), amt = num('How much (₹)', g?.amount, { min: 1, required: true }), saved = num('Already saved (₹)', g?.saved || 0), by = h('input', { type: 'date', required: true, min: iso(tomorrow), value: g?.by || '' });
+  const amt = num('How much to save (₹)', g?.amount, { min: 1, required: true }), err = h('p', { class: 'err', role: 'alert' });
+  const name = h('input', { type: 'text', maxLength: 30, value: g?.name || '', placeholder: 'Goa trip, new iPhone' }), saved = num('Saved before this (₹)', g?.saved || 0), by = h('input', { type: 'date', min: iso(tomorrow), value: g?.by || '' });
   openSheet(g ? 'Edit goal' : 'Set a goal', h('form', { onsubmit: e => {
-    e.preventDefault(); sheet.close();
-    change('Goal saved', () => { state.goal = { name: name.value.trim(), amount: +amt.input.value, saved: +saved.input.value, by: by.value }; });
-  } }, h('label', {}, 'What for', name), amt.el, saved.el, h('label', {}, 'By when', by), h('button', { class: 'btn solid' }, 'Save goal'),
+    e.preventDefault(); const amount = +amt.input.value;
+    if (amount > state.monthly) { err.textContent = `Your monthly limit is ${rs(state.monthly)}. The goal can’t be more.`; return; }
+    sheet.close();
+    const what = name.value.trim() || 'My goal';
+    change('Goal saved', () => { state.goal = { name: what, amount, saved: g ? +saved.input.value : 0, by: g ? by.value : '' }; });
+  } }, amt.el, h('label', {}, 'What is it for? (optional)', name), g && saved.el, g && h('label', {}, 'By when (empty means this month)', by), err, h('button', { class: 'btn solid' }, 'Save goal'),
     g && h('button', { type: 'button', class: 'text', onclick: () => { sheet.close(); change('Goal removed', () => { state.goal = null; }); } }, 'Remove goal')));
-}
-function openPutAside() {
-  const a = num('How much did you put aside? (₹)', '', { min: 1, required: true });
-  openSheet('I put money aside', h('form', { onsubmit: e => { e.preventDefault(); const v = +a.input.value; sheet.close(); change(`${rs(v)} added to ${state.goal.name}`, () => { state.goal.saved += v; }); } },
-    h('p', { class: 'muted' }, 'Savey can’t see your balance or move money, so this is just your own record.'), a.el, h('button', { class: 'btn solid' }, 'Add it')));
 }
 async function openShare() {
   const canvas = h('canvas', { id: 'share-canvas', width: 1080, height: 1350, role: 'img', 'aria-label': 'Preview of your share picture' });
@@ -815,7 +842,10 @@ function render() {
   $('mode-btn').hidden = !isSample; $('mode-btn').textContent = 'Exit sample';
   $('set-mode-title').textContent = isSample ? 'Use my own data' : 'See the sample';
   $('set-mode-sub').textContent = isSample ? 'You’re looking at a made-up January 2027' : 'Your own data stays as it is';
-  $('set-plan-now').textContent = state.profile ? `${rs(state.profile.income)} income, ${rs(state.profile.fixed)} bills` : `${rs(state.limit)} daily limit`;
+  $('set-plan-now').textContent = `${rs(state.monthly)} a month, ${rs(core.dailyLimit(state, now()))} a day`;
+  $('demo-row').hidden = isSample;
+  $('set-demo-title').textContent = hasDemo() ? 'Remove sample spends' : `Fill ${now().toLocaleDateString('en-IN', { month: 'long' })} with sample spends`;
+  $('set-demo-sub').textContent = hasDemo() ? 'Your own entries stay' : 'Sets the limit to ₹1,000 a day';
   $('wipe-title').textContent = isSample ? 'Reset the sample' : 'Delete my data'; $('wipe-sub').textContent = isSample ? 'Puts every payment back' : 'Removes everything from this browser';
   $('set-key-now').textContent = savedKey() ? `Yours is added, ending in ${savedKey().slice(-4)}` : 'Add your own to use voice';
   $('scenes').hidden = !isSample;
@@ -824,7 +854,7 @@ function render() {
 const trySample = fresh => openSample(fresh).then(() => go('today')).catch(() => toast('The sample could not load. Check your connection and try again.'));
 
 $('mode-btn').onclick = $('set-mode').onclick = () => { if (isSample) { openReal(); go('today'); } else trySample(); };
-$('set-plan').onclick = openPlan; $('set-upload').onclick = openUpload; $('set-key').onclick = openKey;
+$('set-plan').onclick = openPlan; $('set-demo').onclick = toggleDemo; $('set-upload').onclick = openUpload; $('set-key').onclick = openKey;
 $('add').onclick = () => openAdd(undefined, true);
 $('clear-filter').onclick = () => pickCat(null);
 $('more').onclick = () => { showAll = !showAll; renderLog(); };
@@ -854,7 +884,7 @@ function readLink() {
 addEventListener('hashchange', route);
 if (!readLink()) {
   const mine = read(localStorage, REAL);
-  if (mine?.history?.length || mine?.gaps?.length || mine?.pending?.length || mine?.goal || mine?.profile) openReal();
+  if (mine?.history?.length || mine?.gaps?.length || mine?.pending?.length || mine?.goal || mine?.profile || mine?.monthly) openReal();
   else await openSample().catch(openReal);   // first visit: show it working, clearly labelled
   const name = location.hash.slice(1);
   show(name in SCREENS ? name : 'today');

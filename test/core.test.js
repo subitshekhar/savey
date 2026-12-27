@@ -6,7 +6,7 @@ import * as s from '../sample.js';
 const rows = c.parseStatement(readFileSync(new URL('../sample-statement.csv', import.meta.url), 'utf8'));
 const m = c.matchStatement(rows, s.sampleLog());
 const small = m.missing.filter(g => g.amount <= 500);
-const state = { limit: 500, history: s.sampleLog(), gaps: m.missing, profile: s.sampleProfile, goal: s.sampleGoal };
+const state = { monthly: s.sampleMonthly, history: s.sampleLog(), gaps: m.missing, goal: s.sampleGoal };
 const pairs = t => c.parseSpend(t).map(e => [e.item, e.amount]);
 
 test('sample statement gives the hand-checked gap', () => {
@@ -27,12 +27,21 @@ test('a log entry matches only once, and one day of drift is allowed', () => {
   assert.equal(c.matchStatement([row(6)], log).missing.length, 0);
   assert.equal(c.matchStatement([row(7)], log).missing.length, 1);
 });
-test('safe to spend', () => {
+test('safe to spend is a day of the monthly limit, less today', () => {
   const r = c.safeToday(state, s.SAMPLE_NOW);
-  // 40000 - 18000 - goal share - 11523 spent before today, over 9 days, less 170 today
-  const goal = 20000 / 158 * 30.44;
   assert.equal(r.before, 11523); assert.equal(r.today, 170);
-  assert.ok(Math.abs(r.left - ((22000 - goal - 11523) / 9 - 170)) < 0.01);
+  assert.equal(r.allowance, 600); assert.equal(r.left, 430);
+});
+test('savings add up finished days from the first spend, overspending included', () => {
+  const x = c.savings(state, s.SAMPLE_NOW);
+  assert.equal(x.days.length, 21);   // 2 to 22 January; today is not finished
+  assert.equal(x.month, 21 * 600 - 11523);
+  assert.equal(c.filledGoal(state, s.SAMPLE_NOW).saved, s.sampleGoal.saved + Math.max(0, x.total));
+  assert.equal(c.savings({ ...state, history: [], gaps: [] }, s.SAMPLE_NOW).total, 0);
+});
+test('a goal with no date is due at the end of the month', () => {
+  const p = c.goalPlan({ name: 'My goal', amount: 5000, saved: 1000, by: '' }, s.SAMPLE_NOW);
+  assert.equal(p.days, 8); assert.equal(p.perMonth, 4000);
 });
 test('running totals end on the month total', () => {
   const t = c.runningTotals(state, s.SAMPLE_NOW).at(-1);

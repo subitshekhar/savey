@@ -35,7 +35,7 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 
 ## The three rings
 
-The Spends screen opens with three scores out of 100 for the current month. A fuller ring is always better, and each says Good (75 and up), Watch (50 to 74) or Low. Tap one for the detail behind it.
+The Today screen shows three scores out of 100 for the current month. A fuller ring is always better, and each says Good (75 and up), Watch (50 to 74) or Low. Tap one for the detail behind it.
 
 | Ring | What it answers | Tap to see |
 |---|---|---|
@@ -43,9 +43,9 @@ The Spends screen opens with three scores out of 100 for the current month. A fu
 | **Tracked** | How much of your spending do you know the purpose of? | The biggest untracked payments, ready to name |
 | **Goal safe** | Will what is likely left at month end cover your goal? | The two amounts side by side |
 
-The daily amount here is the month's everyday budget divided by its days. Today's figure is what is left divided by the days remaining, so the two can differ.
+You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a finished day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount (a name is optional) and can’t be more than the monthly limit.
 
-Below the rings, three pictures show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
+The Spends screen has three pictures that show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
 
 ```mermaid
 flowchart TD
@@ -104,7 +104,7 @@ For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) befor
 | `api/extract.js`, `lib/extract.js` | Sends a PDF or photo to Sarvam and collects the rows |
 | `lib/limit.js` | Per-visitor limits on the shared key |
 | `categories.js` | The categories, subcategories and shopping apps, and the keywords for typed spends |
-| `insights.js` | The sums behind the three rings and three pictures on the Spends screen |
+| `insights.js` | The sums behind the three rings on Today and the three pictures on Spends |
 | `changes.js` | Finds and changes the spends you describe |
 | `guess.js` | Guesses a payment from its time and place |
 | `share.js` | Draws the share picture |
