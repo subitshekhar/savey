@@ -69,7 +69,8 @@ export function goalScore(state, now) {
   const spend = projection(state, now);
   if (spend === null) return { score: null, missing: 'days' };
   const s = savings(state, now), had = state.goal.saved + Math.max(0, Math.round(s.total - s.month));   // before this month
-  const need = goalPlan({ ...state.goal, saved: had }, now).perMonth, room = state.monthly, left = room - spend;
+  const plan = goalPlan({ ...state.goal, saved: had }, now, state.monthly), room = state.monthly, left = room - spend;
+  const need = plan.open && plan.left ? 1 : plan.perMonth;   // open-ended: saving anything is on track
   const score = need ? Math.round(Math.max(0, Math.min(1, left / need)) * 100) : 100;
-  return { score, need, spend, left, room, lastDay: monthDays(now) };
+  return { score, need, open: plan.open, spend, left, room, lastDay: monthDays(now) };
 }

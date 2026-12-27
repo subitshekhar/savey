@@ -165,16 +165,21 @@ export const isEveryday = r => !EXEMPT.includes(r.cat);
 const everyday = s => spendsOf(s).filter(isEveryday);
 export const inMonth = (rows, now) => rows.filter(r => { const d = new Date(r.ts); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
 
-export function goalPlan(goal, now) {
+// A goal over the monthly limit with no date is open-ended: nothing is due this month
+export function goalPlan(goal, now, monthly) {
   if (!goal) return null;
   const left = Math.max(0, goal.amount - goal.saved);
   const end = goal.by ? new Date(goal.by + 'T12:00') : new Date(now.getFullYear(), now.getMonth() + 1, 0, 12);   // no date: this month
   const days = Math.max(1, dayGap(now, end));
   const perDay = left / days;
-  return { left, days, perDay, perMonth: Math.min(left, perDay * MONTH_DAYS) };
+  const open = !goal.by && goal.amount > monthly;
+  return { left, days, perDay, open, perMonth: open ? 0 : Math.min(left, perDay * MONTH_DAYS) };
 }
 // Days until the goal is full at this saving rate; null when nothing is being saved
-export const daysToSave = (left, perDay) => perDay > 0 ? Math.ceil(left / perDay) : null;
+export const daysToSave = (left, perDay) => perDay > 0 && left / perDay <= 36500 ? Math.ceil(left / perDay) : null;
+
+// The next step on the way to a goal: each ₹25,000, and finally the goal itself
+export const nextMilestone = (saved, amount) => Math.min(amount, (Math.floor(saved / 25000) + 1) * 25000);
 
 // One number drives everything: the monthly limit. A day's share of it is the daily limit.
 export const monthDays = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -202,7 +207,9 @@ export function savings(state, now) {
   }
   const mine = days.filter(d => d.date.getMonth() === now.getMonth() && d.date.getFullYear() === now.getFullYear());
   const add = list => list.reduce((a, d) => a + d.saved, 0);
-  return { days: mine, month: add(mine), total: add(days) };
+  // Pace: the average of the last 30 finished days, so one day does not swing a long goal
+  const recent = days.slice(-30), pace = recent.length ? Math.max(0, add(recent)) / recent.length : 0;
+  return { days: mine, month: add(mine), total: add(days), pace };
 }
 
 // The goal holds what was already put by, plus everything saved under the limit

@@ -48,6 +48,18 @@ test('the finish date follows the saving rate', () => {
   assert.equal(c.daysToSave(6100, 100 + 200 / 7), 48);
   assert.equal(c.daysToSave(6100, 0), null);
 });
+test('a goal can be bigger than the monthly limit', () => {
+  const big = { name: 'iPhone', amount: 100000, saved: 0, by: '' };
+  assert.deepEqual([c.goalPlan(big, s.SAMPLE_NOW, 50000).open, c.goalPlan(big, s.SAMPLE_NOW, 50000).perMonth], [true, 0]);
+  assert.equal(c.goalPlan({ ...big, by: '2027-05-01' }, s.SAMPLE_NOW, 50000).open, false);
+  const old = { monthly: 31000, gaps: [], history: [{ ts: new Date(2026, 10, 1).toISOString(), amount: 100000 }] };
+  assert.ok(c.savings(old, s.SAMPLE_NOW).pace > 900, 'only the last 30 days set the pace');
+  assert.equal(c.daysToSave(100000, 0.001), null);
+});
+test('goal milestones step by 25,000 and stop at the goal', () => {
+  assert.deepEqual([0, 10585, 25000, 240000].map(v => c.nextMilestone(v, 250000)), [25000, 25000, 50000, 250000]);
+  assert.equal(c.nextMilestone(6400, 12000), 12000);
+});
 test('running totals end on the month total', () => {
   const t = c.runningTotals(state, s.SAMPLE_NOW).at(-1);
   assert.equal(t.real, 11693); assert.equal(t.real - t.logged, 2340 + 749);

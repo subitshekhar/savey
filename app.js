@@ -285,13 +285,18 @@ function renderSafe() {
       h('p', {}, h('span', {}, pct > 100 ? `${rs(v - max)} over` : `${Math.round(pct)}% used`), h('span', {}, note)));
   }), goalMeter());
 }
+// How long the rest of a goal takes at the recent saving pace
+function timeLeft(left) {
+  const days = core.daysToSave(left, core.savings(state, now()).pace);
+  return days ? `About ${plural(days, 'day')} left` : 'Not saving yet';
+}
 function goalMeter() {
   const g = core.filledGoal(state, now());
   if (!g) return h('div', { class: 'meter' }, h('p', {}, h('b', {}, 'Saving goal'), h('button', { class: 'text', onclick: openGoal }, 'Set a goal')));
   const pct = Math.min(100, g.saved / g.amount * 100), left = g.amount - g.saved;
   return h('div', { class: 'meter' }, h('p', {}, h('b', {}, g.name), `${rs(g.saved)} of ${rs(g.amount)}`),
     h('div', { class: 'track' }, h('i', { class: pct > 0 ? 'goal some' : 'goal', style: `width:${pct}%` })),
-    h('p', {}, h('span', {}, left > 0 ? `${Math.floor(pct)}% saved` : 'Goal reached'), h('span', {}, left > 0 ? `${rs(left)} to go` : '')));
+    h('p', {}, h('span', {}, left > 0 ? timeLeft(left) : 'Goal reached'), h('span', {}, left > 0 ? `${rs(left)} to go` : '')));
 }
 
 // --- Three rings: the month at a glance ---------------------------------------
@@ -308,7 +313,7 @@ function scores() {
   return {
     limit: { ...limit, note: limit.score === null ? 'Add a spend' : `${limit.within} of ${plural(limit.days.length, 'day')}` },
     named: { ...named, note: named.score === null ? 'Add a spend' : named.unnamed ? `${rs(named.unnamed)} untracked` : 'All tracked' },
-    goal: { ...goal, note: goal.score === null ? { goal: 'Set a goal', days: 'Needs 7 days' }[goal.missing] : goal.left >= goal.need ? `${rs(goal.left - goal.need)} to spare` : `${rs(goal.need - goal.left)} short` }
+    goal: { ...goal, note: goal.score === null ? { goal: 'Set a goal', days: 'Needs 7 days' }[goal.missing] : goal.open ? (goal.left >= goal.need ? 'Saving toward it' : 'Not saving this month') : goal.left >= goal.need ? `${rs(goal.left - goal.need)} to spare` : `${rs(goal.need - goal.left)} short` }
   };
 }
 function ringSvg(score, missing) {
@@ -391,6 +396,8 @@ function goalPanel(x) {
   if (x.missing === 'goal') return [panelHead('Pick something to save for'), action('Set a goal', openGoal)];
   if (x.missing === 'days') return [panelHead('Ready after 7 days of spends')];
   const ok = x.left >= x.need, max = Math.max(x.left, x.need, 1);
+  const g = core.filledGoal(state, now());
+  if (x.open) return [panelHead(g.saved >= g.amount ? `${g.name} is fully saved` : timeLeft(g.amount - g.saved)), h('p', { class: 'muted' }, `${rs(g.saved)} of ${rs(g.amount)} saved. Likely ${rs(Math.max(0, x.left))} more this month.`)];
   const line = (label, v, cls) => h('div', { class: `level ${cls}` }, h('p', {}, h('span', {}, label), h('b', {}, rs(v))), h('div', { class: 'track' }, h('i', { style: `width:${Math.max(0, v) / max * 100}%` })));
   const daysLeft = x.lastDay - now().getDate();
   const trim = daysLeft ? Math.ceil((x.need - x.left) / daysLeft) : 0;
@@ -519,39 +526,53 @@ function entryRow(r) {
 }
 
 // --- Goal -------------------------------------------------------------------
-let cut = 200;
+let cut = 0;
 function renderGoal() {
   const g = state.goal, box = $('goal');
   if (!g) {
     return box.replaceChildren(h('h1', { id: 'goal-title', tabIndex: -1 }, 'What are you saving for?'), h('p', { class: 'muted' }, 'What you don’t spend under your limit goes into it.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: openGoal }, 'Set a goal')));
   }
-  const filled = core.filledGoal(state, now()), fromLimit = filled.saved - g.saved;
-  const p = core.goalPlan(filled, now()), missing = sum(smallGaps().filter(x => x.status === 'open')), byDate = g.by ? shortDate(g.by + 'T12:00', { year: 'numeric' }) : 'the end of the month';
-  const out = h('output', {}), amount = h('span'), note = h('p', { class: 'muted' });
-  // The pace is what was really saved per finished day this month
-  const sv = core.savings(state, now()), pace = sv.days.length ? Math.max(0, sv.month) / sv.days.length : 0;
+  const filled = core.filledGoal(state, now()), p = core.goalPlan(filled, now(), state.monthly), missing = sum(smallGaps().filter(x => x.status === 'open'));
+  const { pace } = core.savings(state, now());
+  // The ring fills towards the next milestone, so it moves in weeks even when the goal is years away
+  const NS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; };
+  const step = core.nextMilestone(filled.saved, g.amount), share = Math.min(100, filled.saved / step * 100), circle = { cx: 90, cy: 90, r: 74 };
+  const next = h('b'), state_ = h('small'), togo = h('b'), ends = h('b'), weekB = h('b'), weekS = h('span'), amount = h('span');
+  const cell = (value, label) => h('p', {}, value, label);
+  const card = h('div', { class: 'card forecast', 'aria-live': 'polite' },
+    svgEl('svg', { viewBox: '0 0 180 180', role: 'img', 'aria-label': `${rs(filled.saved)} saved of ${rs(step)}` },
+      svgEl('defs', {}, svgEl('linearGradient', { id: 'ring-grad', x1: 0, y1: 0, x2: 1, y2: 1 }, svgEl('stop', { offset: 0, class: 'from' }), svgEl('stop', { offset: 1, class: 'to' }))),
+      svgEl('circle', { ...circle, class: 'ring-track' }),
+      share > 0 ? svgEl('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 90 90)', 'stroke-dasharray': `${Math.max(1, share)} 100` }) : '',
+      svgEl('text', { x: 90, y: 92, class: 'count' }, rs(filled.saved)), svgEl('text', { x: 90, y: 114, class: 'unit' }, `of ${rs(step)}`)),
+    next, state_,
+    p.left > 0 ? h('div', {}, cell(togo, 'to go'), cell(ends, 'finish'), cell(weekB, weekS)) : '',
+    h('p', { class: 'goal-of' }, `Goal ${rs(g.amount)}`, h('button', { class: 'text', onclick: openGoal }, 'Edit')));
+  // The ring shows today's pace; the slider shows what spending less would change
   const slide = h('input', { type: 'range', min: 0, max: 1000, step: 50, value: cut, id: 'cut', oninput: e => { cut = +e.target.value; tell(); } });
   const tell = () => {
-    amount.textContent = `Spend ${rs(cut)} less a week`;
+    amount.textContent = cut ? `Spend ${rs(cut)} less a week` : 'Spend less a week';
     slide.setAttribute('aria-valuetext', `${rs(cut)} less a week`);
-    const before = core.daysToSave(p.left, pace), after = core.daysToSave(p.left, pace + cut / 7);
+    const after = core.daysToSave(p.left, pace + cut / 7);
     const date = new Date(now()); date.setDate(date.getDate() + (after || 0));
-    out.textContent = after ? `Full by ${shortDate(date, { year: 'numeric' })}` : 'No finish date yet';
-    note.textContent = !after ? 'You aren’t saving yet this month. Move the slider.'
-      : !cut ? 'At the pace you’re saving now.'
-      : before ? `${plural(before - after, 'day')} sooner than your pace now.` : 'You aren’t saving at your pace now.';
+    // Behind means past the goal's date, or past month end when the goal fits in a month
+    const status = !p.left ? 'good' : !after ? 'low' : !p.open && after > p.days ? 'watch' : 'good';
+    card.dataset.status = status;
+    state_.textContent = status === 'low' ? 'Not saving yet' : status === 'watch' ? 'Behind your date' : p.open || !p.left ? '' : 'On track';
+    const soon = core.daysToSave(step - filled.saved, pace + cut / 7);
+    next.textContent = !p.left ? 'You’ve got it' : soon ? `${step < g.amount ? 'Next milestone' : 'Yours'} in ${plural(soon, 'day')}` : '';
+    togo.textContent = !after ? '–' : after < 60 ? `${after} days` : after < 730 ? `${Math.round(after / 30.44)} mo` : `${Math.round(after / 365)} yr`;
+    ends.textContent = after ? date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '–';
+    weekB.textContent = rs(pace * 7 + cut);   // the rate every figure here is worked out from
+    weekS.textContent = cut ? `a week, +${rs(cut)}` : 'a week';
   };
   tell();
   box.replaceChildren(...[
     h('h1', { id: 'goal-title', tabIndex: -1 }, p.left ? g.name : `${g.name} is fully saved`),
-    h('div', { class: 'card' },
-      h('p', { class: 'big' }, rs(filled.saved), h('small', {}, ` of ${rs(g.amount)}`)),
-      h('div', { class: 'track' }, h('i', { style: `width:${Math.min(100, filled.saved / g.amount * 100)}%` })),
-      fromLimit > 0 ? h('p', { class: 'muted' }, `${rs(fromLimit)} came from staying under your limit.`) : '',
-      p.left > 0 ? h('p', {}, `Put aside ${rs(p.perMonth)} a month to finish by ${byDate}.`) : '',
-      h('div', { class: 'acts' }, h('button', { class: 'text', onclick: openGoal }, 'Edit goal'))),
-    p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide, out, note),
-    p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `${rs(missing)} isn’t in your log yet. That’s ${missing < p.left ? `${Math.max(1, Math.round(missing / p.left * 100))}% of` : 'more than'} what you still need.`), h('a', { class: 'text', href: '#missing' }, 'See those payments'))
+    card,
+    p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide),
+    p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `${rs(missing)} not logged`), h('a', { class: 'text', href: '#missing' }, 'See payments'))
   ].filter(Boolean));
 }
 
@@ -802,7 +823,6 @@ function openPlan() {
   const err = h('p', { class: 'err', role: 'alert' });
   openSheet('Spending limit', h('form', { onsubmit: e => {
     e.preventDefault(); const v = Math.round(+month.input.value);
-    if (state.goal && v < state.goal.amount) { err.textContent = `Your goal is ${rs(state.goal.amount)}. The monthly limit can’t be less.`; return; }
     sheet.close(); change('Limit saved', () => { state.monthly = v; });
   } }, h('p', { class: 'muted' }, 'Fill either one. Leave out rent and bills.'), month.el, day.el, err, h('button', { class: 'btn solid' }, 'Save')));
 }
@@ -819,11 +839,10 @@ function openGoal() {
   const name = h('input', { type: 'text', maxLength: 30, value: g?.name || '', placeholder: 'Goa trip, new iPhone' }), saved = num('Saved before this (₹)', g?.saved || 0), by = h('input', { type: 'date', min: iso(tomorrow), value: g?.by || '' });
   openSheet(g ? 'Edit goal' : 'Set a goal', h('form', { onsubmit: e => {
     e.preventDefault(); const amount = +amt.input.value;
-    if (amount > state.monthly) { err.textContent = `Your monthly limit is ${rs(state.monthly)}. The goal can’t be more.`; return; }
     sheet.close();
     const what = name.value.trim() || 'My goal';
-    change('Goal saved', () => { state.goal = { name: what, amount, saved: g ? +saved.input.value : 0, by: g ? by.value : '' }; });
-  } }, amt.el, h('label', {}, 'What is it for? (optional)', name), g && saved.el, g && h('label', {}, 'By when (empty means this month)', by), err, h('button', { class: 'btn solid' }, 'Save goal'),
+    change('Goal saved', () => { state.goal = { name: what, amount, saved: g ? +saved.input.value : 0, by: by.value }; });
+  } }, amt.el, h('label', {}, 'What is it for? (optional)', name), g && saved.el, h('label', {}, 'By when (optional)', by), err, h('button', { class: 'btn solid' }, 'Save goal'),
     g && h('button', { type: 'button', class: 'text', onclick: () => { sheet.close(); change('Goal removed', () => { state.goal = null; }); } }, 'Remove goal')));
 }
 async function openShare() {

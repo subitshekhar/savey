@@ -314,3 +314,26 @@ dialog label { font-weight: 600; display: grid; gap: 5px; }
   .toast { top: auto; bottom: 24px; left: calc(50% + 118px); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Goal: the milestone ring and three figures */
+.goal .forecast { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.forecast svg { width: min(230px, 80%); border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 14%, transparent), transparent); }
+.forecast circle { fill: none; stroke-width: 18; }
+.forecast .ring-track { stroke: var(--groove); }
+.forecast .ring-fill { stroke: url(#ring-grad); stroke-linecap: round; }
+.forecast .from { stop-color: color-mix(in srgb, var(--accent) 35%, white); }
+.forecast .to { stop-color: color-mix(in srgb, var(--accent) 80%, black); }
+.forecast text { text-anchor: middle; }
+.forecast .count { fill: var(--ink); font-size: 30px; font-weight: 700; }
+.forecast .unit { fill: var(--muted); font-size: 12px; }
+.forecast > b { font-size: 1.15rem; margin-top: 6px; }
+.forecast > small { font-weight: 600; }
+.forecast[data-status="good"] > small { color: var(--good); }
+.forecast[data-status="watch"] > small { color: var(--watch); }
+.forecast[data-status="low"] > small { color: var(--low); }
+.forecast > div { display: grid; grid-template-columns: 1fr 1fr 1fr; align-self: stretch; margin-top: 12px; padding-block: 14px; border-block: 1px solid var(--rule); }
+.forecast > div p { display: flex; flex-direction: column; margin: 0; color: var(--muted); font-size: .8rem; }
+.forecast > div p + p { border-left: 1px solid var(--rule); }
+.forecast > div b { color: var(--ink); font-size: 1.15rem; white-space: nowrap; }
+.forecast > div p:last-child b { color: var(--accent); }
+.goal-of { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 4px 0 0; color: var(--muted); font-size: .875rem; }
