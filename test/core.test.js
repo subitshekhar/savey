@@ -43,6 +43,11 @@ test('a goal with no date is due at the end of the month', () => {
   const p = c.goalPlan({ name: 'My goal', amount: 5000, saved: 1000, by: '' }, s.SAMPLE_NOW);
   assert.equal(p.days, 8); assert.equal(p.perMonth, 4000);
 });
+test('the finish date follows the saving rate', () => {
+  assert.equal(c.daysToSave(6100, 100), 61);
+  assert.equal(c.daysToSave(6100, 100 + 200 / 7), 48);
+  assert.equal(c.daysToSave(6100, 0), null);
+});
 test('running totals end on the month total', () => {
   const t = c.runningTotals(state, s.SAMPLE_NOW).at(-1);
   assert.equal(t.real, 11693); assert.equal(t.real - t.logged, 2340 + 749);
