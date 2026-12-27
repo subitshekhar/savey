@@ -54,7 +54,7 @@ The Today screen shows three scores out of 100 for the current month. A fuller r
 | **Tracked** | How much of your spending do you know the purpose of? | The biggest untracked payments, ready to name |
 | **Goal safe** | Will what is likely left at month end cover your goal? | The two amounts side by side |
 
-You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a finished day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount (a name is optional) and can’t be more than the monthly limit.
+You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a finished day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount; a name and a date are optional. It can be bigger than a month’s limit, because savings carry over, and the app shows about how many days are left at your average pace of the last 30 days.
 
 The Spends screen has three pictures that show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
 
