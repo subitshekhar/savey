@@ -150,25 +150,19 @@ function renderGhosts() {
 
   const title = $('ghost-title'), sub = $('ghost-sub'), foot = $('ghost-foot');
   const skip = now() >= new Date(2027, 0, 1) ? 'Banks can now skip' : 'From January 2027 banks can skip';
-  let nudge, go = 'Explain them';
   if (!state.receipt) {
     title.textContent = 'Find the spends your bank won’t text you about';
     sub.textContent = `${skip} the SMS for payments of ₹500 or less. Add a statement to see every payment you forgot to log.`;
-    nudge = 'Add a bank statement to find them.'; go = 'Find my missing spends';
   } else if (!small.length) {
     title.textContent = 'Nothing is missing';
-    sub.textContent = nudge = 'Every payment of ₹500 or less on this statement is in your log.'; go = 'See the details';
+    sub.textContent = 'Every payment of ₹500 or less on this statement is in your log.';
   } else if (doneSmall.length === small.length) {
     title.textContent = `${rs(total)} found and explained`;
-    sub.textContent = nudge = `All ${plural(small.length, 'small payment')} now ${small.length === 1 ? 'has' : 'have'} a name.`; go = 'See them';
+    sub.textContent = `All ${plural(small.length, 'small payment')} now ${small.length === 1 ? 'has' : 'have'} a name.`;
   } else {
     title.textContent = `Your bank ghosted you on ${rs(total)}`;
     sub.textContent = `${plural(small.length, 'payment')} of ₹500 or less ${small.length === 1 ? 'isn’t' : 'aren’t'} in your log. ${skip} the SMS for these.`;
-    nudge = `${plural(small.length - doneSmall.length, 'small payment')} still ${small.length - doneSmall.length === 1 ? 'needs' : 'need'} a name.`;
   }
-  $('nudge').replaceChildren(h('h2', {}, title.textContent), h('p', {}, nudge),
-    small.length ? h('div', { class: 'minis', 'aria-hidden': 'true' }, small.map(g => h('span', { class: g.status === 'open' ? '' : 'done', style: colour(g.status === 'done' ? g.cat : 'Other') }, rs(g.amount)))) : '',
-    h('span', { class: 'btn solid' }, go));
   const todo = small.length - doneSmall.length;
   $('badge').hidden = !todo; $('badge').textContent = todo;
   $('badge').setAttribute('aria-label', `${todo} to explain`);
@@ -287,7 +281,7 @@ function renderSafe() {
   $('meters').replaceChildren(...[['This week', week, weekLimit, 'Resets Monday'], ['This month', month, s.budget, `Resets 1 ${new Date(now().getFullYear(), now().getMonth() + 1, 1).toLocaleDateString('en-IN', { month: 'short' })}`]].map(([name, v, max, note]) => {
     const pct = max > 0 ? v / max * 100 : 100;
     return h('div', { class: 'meter' }, h('p', {}, h('b', {}, name), `${rs(v)} of ${rs(Math.max(0, max))}`),
-      h('div', { class: 'track' }, h('i', { class: pct > 100 ? 'over' : pct > 0 ? 'some' : '', style: `width:${Math.min(100, pct)}%` })),
+      h('div', { class: 'track' }, h('i', { class: pct > 100 ? 'over' : pct >= 90 ? 'near some' : pct > 0 ? 'some' : '', style: `width:${Math.min(100, pct)}%` })),
       h('p', {}, h('span', {}, pct > 100 ? `${rs(v - max)} over` : `${Math.round(pct)}% used`), h('span', {}, note)));
   }), goalMeter());
 }
@@ -333,7 +327,7 @@ function renderScores() {
     class: `ring ${toneOf(key, x)}`, 'data-key': key, 'aria-expanded': String(openRing === key), 'aria-controls': 'ring-panel',
     'aria-label': `${RING_NAMES[key]}: ${x.score === null ? 'no score yet' : `${x.score} out of 100, ${wordFor(key, x)}`}. ${x.note}.${x.missing === 'goal' ? '' : ' Show details.'}`,
     onclick: () => toggleRing(key)
-  }, ringSvg(x.score, x.missing), h('b', {}, RING_NAMES[key]), x.score !== null && h('em', {}, wordFor(key, x)), h('small', {}, x.note))));
+  }, ringSvg(x.score, x.missing), h('b', {}, RING_NAMES[key]), x.score !== null && h('em', {}, wordFor(key, x)), x.score === null && h('small', {}, x.note))));   // a scored ring shows its note once opened
   renderPanel(all);
 }
 function toggleRing(key) {
@@ -348,7 +342,10 @@ function renderPanel(all) {
   box.hidden = !openRing;
   if (!openRing) return box.replaceChildren();
   box.setAttribute('aria-label', `${RING_NAMES[openRing]} details`);
-  box.replaceChildren(...{ limit: limitPanel, named: namedPanel, goal: goalPanel }[openRing](all[openRing]));
+  const x = all[openRing], [head, ...rest] = { limit: limitPanel, named: namedPanel, goal: goalPanel }[openRing](x);
+  // the untracked panel already shows its amounts
+  const note = openRing !== 'named' && x.score !== null && h('p', { class: 'muted' }, openRing === 'limit' ? `${x.note} under your limit` : x.note);
+  box.replaceChildren(...[head, note, ...rest].filter(Boolean));
 }
 const panelHead = text => h('div', { class: 'row-head' }, h('h2', {}, text), h('button', { class: 'text', onclick: () => toggleRing(openRing) }, 'Close'));
 const action = (label, onclick) => h('button', { class: 'btn solid', onclick }, label);
@@ -443,8 +440,8 @@ function renderRing(rows, total) {
   const keyOf = only ? r => r.sub || '' : catOf;
   const slices = fold(totals(rows, keyOf)).map(([key, v], i) => ({
     key, v, label: key || (only && total === v ? only : 'No detail'), share: total ? v / total : 0,
-    // Inside one category its parts are shades of its own colour
-    style: only ? `${catColour(only)}; --o:${[1, .72, .52, .38, .28, .2][i]}` : key === 'Everything else' ? '--c: var(--field)' : catColour(key),
+    // The biggest is orange; the rest are fainter shades of one colour, and names say which is which
+    style: !i ? '--c: var(--saffron)' : key === UNNAMED || key === 'Everything else' ? '--c: var(--field)' : `--c: var(--accent); --o:${[.75, .57, .43, .32, .24][i - 1]}`,
     pick: only ? () => pickFilter('sub', key) : key === 'Everything else' ? null : () => pickCat(key)
   }));
   $('ring-title').textContent = !slices.length ? 'No spends to show' : slices.length === 1 ? `It’s all ${slices[0].label}` : `${slices[0].label} takes the most`;
@@ -529,14 +526,20 @@ function renderGoal() {
     return box.replaceChildren(h('h1', { id: 'goal-title', tabIndex: -1 }, 'What are you saving for?'), h('p', { class: 'muted' }, 'What you don’t spend under your limit goes into it.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: openGoal }, 'Set a goal')));
   }
   const filled = core.filledGoal(state, now()), fromLimit = filled.saved - g.saved;
-  const p = core.goalPlan(filled, now()), missing = sum(smallGaps()), byDate = g.by ? shortDate(g.by + 'T12:00', { year: 'numeric' }) : 'the end of the month';
-  const out = h('output', {}), amount = h('span');
+  const p = core.goalPlan(filled, now()), missing = sum(smallGaps().filter(x => x.status === 'open')), byDate = g.by ? shortDate(g.by + 'T12:00', { year: 'numeric' }) : 'the end of the month';
+  const out = h('output', {}), amount = h('span'), note = h('p', { class: 'muted' });
+  // The pace is what was really saved per finished day this month
+  const sv = core.savings(state, now()), pace = sv.days.length ? Math.max(0, sv.month) / sv.days.length : 0;
   const slide = h('input', { type: 'range', min: 0, max: 1000, step: 50, value: cut, id: 'cut', oninput: e => { cut = +e.target.value; tell(); } });
   const tell = () => {
     amount.textContent = `Spend ${rs(cut)} less a week`;
     slide.setAttribute('aria-valuetext', `${rs(cut)} less a week`);
-    const n = core.goalPlan(filled, now(), cut).sooner;
-    out.textContent = cut && n > 0 ? `You get there ${plural(n, 'day')} sooner` : 'You get there on the day you picked';
+    const before = core.daysToSave(p.left, pace), after = core.daysToSave(p.left, pace + cut / 7);
+    const date = new Date(now()); date.setDate(date.getDate() + (after || 0));
+    out.textContent = after ? `Full by ${shortDate(date, { year: 'numeric' })}` : 'No finish date yet';
+    note.textContent = !after ? 'You aren’t saving yet this month. Move the slider.'
+      : !cut ? 'At the pace you’re saving now.'
+      : before ? `${plural(before - after, 'day')} sooner than your pace now.` : 'You aren’t saving at your pace now.';
   };
   tell();
   box.replaceChildren(...[
@@ -547,8 +550,8 @@ function renderGoal() {
       fromLimit > 0 ? h('p', { class: 'muted' }, `${rs(fromLimit)} came from staying under your limit.`) : '',
       p.left > 0 ? h('p', {}, `Put aside ${rs(p.perMonth)} a month to finish by ${byDate}.`) : '',
       h('div', { class: 'acts' }, h('button', { class: 'text', onclick: openGoal }, 'Edit goal'))),
-    p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide, out),
-    p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `The ${rs(missing)} missing from your log is worth ${plural(Math.round(missing / p.perDay), 'day')} of saving for this.`), h('a', { class: 'text', href: '#missing' }, 'See those payments'))
+    p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide, out, note),
+    p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `${rs(missing)} isn’t in your log yet. That’s ${missing < p.left ? `${Math.max(1, Math.round(missing / p.left * 100))}% of` : 'more than'} what you still need.`), h('a', { class: 'text', href: '#missing' }, 'See those payments'))
   ].filter(Boolean));
 }
 
@@ -583,7 +586,7 @@ const KEY = 'savey.key';
 const savedKey = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
 const voiceHeaders = (type, key = savedKey()) => ({ 'content-type': type, 'x-savey-today': isoDay(now()), ...(key ? { 'x-savey-key': key } : {}) });
 // Recording ends by itself: a pause after speech, nothing said at all, or the length limit
-const PAUSE_SECONDS = 3.5, NOTHING_SECONDS = 8, MAX_SECONDS = 25, QUIET_DB = -45;
+const PAUSE_SECONDS = 2.5, NOTHING_SECONDS = 8, MAX_SECONDS = 25;
 function stopVoice(cancel) { if (rec && rec.state !== 'inactive') { rec.cancelled = !!cancel; rec.stop(); } }
 async function voice(btn, status, done, label) {
   if (rec) return stopVoice();
@@ -600,6 +603,7 @@ async function voice(btn, status, done, label) {
   audio.resume();
   const started = Date.now();
   let lastSpeech = null;
+  const isSpeech = core.speechDetector();
   r.onstop = async () => {
     clearInterval(recTimer); audio.close(); stream.getTracks().forEach(t => t.stop()); rec = null; set(false);
     if (r.cancelled) return;
@@ -619,7 +623,7 @@ async function voice(btn, status, done, label) {
     analyser.getFloatTimeDomainData(samples);
     const level = 10 * Math.log10(samples.reduce((t, x) => t + x * x, 0) / samples.length);
     const seconds = (Date.now() - started) / 1000;
-    if (level > QUIET_DB) lastSpeech = seconds;
+    if (isSpeech(level)) lastSpeech = seconds;
     const silent = lastSpeech === null && seconds >= NOTHING_SECONDS;
     if (silent || seconds >= MAX_SECONDS || (lastSpeech !== null && seconds - lastSpeech >= PAUSE_SECONDS)) { r.silent = silent; stopVoice(); }
   }, 100);

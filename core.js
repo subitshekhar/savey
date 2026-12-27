@@ -165,15 +165,16 @@ export const isEveryday = r => !EXEMPT.includes(r.cat);
 const everyday = s => spendsOf(s).filter(isEveryday);
 export const inMonth = (rows, now) => rows.filter(r => { const d = new Date(r.ts); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); });
 
-export function goalPlan(goal, now, extraWeekly = 0) {
+export function goalPlan(goal, now) {
   if (!goal) return null;
   const left = Math.max(0, goal.amount - goal.saved);
   const end = goal.by ? new Date(goal.by + 'T12:00') : new Date(now.getFullYear(), now.getMonth() + 1, 0, 12);   // no date: this month
   const days = Math.max(1, dayGap(now, end));
   const perDay = left / days;
-  const faster = left ? Math.ceil(left / (perDay + extraWeekly / 7)) : 0;
-  return { left, days, perDay, perMonth: Math.min(left, perDay * MONTH_DAYS), sooner: days - faster };
+  return { left, days, perDay, perMonth: Math.min(left, perDay * MONTH_DAYS) };
 }
+// Days until the goal is full at this saving rate; null when nothing is being saved
+export const daysToSave = (left, perDay) => perDay > 0 ? Math.ceil(left / perDay) : null;
 
 // One number drives everything: the monthly limit. A day's share of it is the daily limit.
 export const monthDays = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -226,4 +227,15 @@ export function runningTotals(state, now) {
     a += on(logged); b += on(gaps);
     return { day: i + 1, logged: a, real: a + b };
   });
+}
+
+// Is this mic level (dB) speech? Judged against the room's noise and the voice heard so far,
+// so a fan or traffic still counts as a pause.
+export function speechDetector() {
+  let floor = -35, peak = -Infinity;
+  return level => {
+    floor = Math.min(floor, level);
+    peak = Math.max(peak, level);
+    return level > Math.max(-45, floor + 10, peak - 20);
+  };
 }

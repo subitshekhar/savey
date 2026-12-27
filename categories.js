@@ -17,8 +17,8 @@ export const EXEMPT = ['Bills and EMIs', 'Transfer'];   // listed, but not count
 
 // Greys are for the ones that aren't everyday spending. A name always sits beside the colour.
 export const COLOURS = {
-  'Eating out': '#DB6189', Kitchen: '#6F9F42', Household: '#4FA3D1', Travel: '#BF8400', Lifestyle: '#6A84E6', Leisure: '#C96A4A',
-  'Health and learning': '#159E98', 'Family and giving': '#A276DA', 'Bills and EMIs': '#A9AEC2', Transfer: '#A9AEC2', Other: '#A9AEC2'
+  'Eating out': '#5EE0A0', Kitchen: '#5EE0A0', Household: '#5EE0A0', Travel: '#5EE0A0', Lifestyle: '#5EE0A0', Leisure: '#5EE0A0',
+  'Health and learning': '#5EE0A0', 'Family and giving': '#5EE0A0', 'Bills and EMIs': '#9DA8A4', Transfer: '#9DA8A4', Other: '#9DA8A4'
 };
 
 const WAYS = {
