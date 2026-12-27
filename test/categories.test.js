@@ -16,7 +16,7 @@ test('typed spends get a subcategory and the app', () => {
 });
 
 test('bills and transfers never eat into the limits', () => {
-  const state = { limit: 500, gaps: [], goal: null, profile: null, history: [spend('a', 'chai', 20, { cat: 'Eating out' }), spend('b', 'rent', 9000, { cat: 'Bills and EMIs' })] };
+  const state = { monthly: 500 * new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), gaps: [], goal: null, history: [spend('a', 'chai', 20, { cat: 'Eating out' }), spend('b', 'rent', 9000, { cat: 'Bills and EMIs' })] };
   assert.equal(c.safeToday(state, now).left, 480);
   assert.equal(c.weekSpend(state, now), 20);
   assert.equal(c.runningTotals(state, now).at(-1).real, 20);

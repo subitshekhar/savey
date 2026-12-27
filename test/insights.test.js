@@ -23,7 +23,7 @@ test('small slices are added together', () => {
   assert.equal(fold(list.slice(0, 6)).length, 6);
 });
 
-const state = extra => ({ history: [], gaps: [], profile: null, goal: null, limit: 100, ...extra });
+const state = extra => ({ history: [], gaps: [], goal: null, monthly: 3100, ...extra });
 
 test('within limit counts days from the first spend, today included', () => {
   const l = limitScore(state({ history: [on(20, 50), on(21, 300)] }), now);
@@ -38,15 +38,13 @@ test('named is by money, and stays under 100 while anything is unnamed', () => {
   assert.equal(namedScore(s, now).score, 100);
 });
 
-test('goal says what is missing, then compares what is left with what is needed', () => {
-  assert.equal(goalScore(state(), now).missing, 'plan');
-  const profile = { income: 3000, fixed: 1000 };
-  assert.equal(goalScore(state({ profile }), now).missing, 'goal');
+test('goal says what is missing, then compares likely savings with what is needed', () => {
+  assert.equal(goalScore(state(), now).missing, 'goal');
   const goal = { name: 'x', amount: 10000000, saved: 0, by: '2027-02-23' };
-  assert.equal(goalScore(state({ profile, goal }), now).missing, 'days');
+  assert.equal(goalScore(state({ goal }), now).missing, 'days');
   const history = [17, 18, 19, 20, 21, 22, 23].map(d => on(d, 100));
-  assert.equal(goalScore(state({ profile, goal, history }), now).score, 0);
-  assert.equal(goalScore(state({ profile, goal: { ...goal, amount: 10 }, history }), now).score, 100);
+  assert.equal(goalScore(state({ goal, history, monthly: 500 }), now).score, 0);
+  assert.equal(goalScore(state({ goal: { ...goal, amount: 10 }, history }), now).score, 100);
 });
 
 test('grades', () => assert.deepEqual([null, 75, 74, 50, 49].map(grade), ['none', 'good', 'watch', 'watch', 'low']));

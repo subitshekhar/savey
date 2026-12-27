@@ -43,8 +43,9 @@
           <h1 id="safe-title" tabindex="-1"></h1>
           <p id="safe-num" class="safe-num"></p>
           <p id="safe-sub"></p>
-          <details id="work"><summary>How this is worked out</summary><dl id="work-list"></dl></details>
         </div>
+        <div id="rings" class="rings" role="group" aria-label="This month’s three scores"></div>
+        <div id="ring-panel" class="card ring-panel" role="region" aria-live="polite" hidden></div>
         <div id="meters" class="card meters"></div>
       </div>
       <a id="nudge" class="card nudge" href="#missing"></a>
@@ -68,8 +69,6 @@
 
   <section class="screen" id="screen-spends" aria-labelledby="score-title" hidden>
     <h1 id="score-title" tabindex="-1">This month</h1>
-    <div id="rings" class="rings" role="group" aria-label="This month’s three scores"></div>
-    <div id="ring-panel" class="card ring-panel" role="region" aria-live="polite" hidden></div>
     <div class="spends-head">
       <h2 id="gap-title"></h2>
       <div id="period" class="seg" role="group" aria-label="Time span"></div>
@@ -106,9 +105,10 @@
   <section class="screen" id="screen-settings" aria-labelledby="set-title" hidden>
     <h1 id="set-title" tabindex="-1">Settings</h1>
     <ul class="rows">
-      <li><button id="set-plan"><b>Income, bills and daily limit</b><span id="set-plan-now"></span></button></li>
+      <li><button id="set-plan"><b>Spending limit</b><span id="set-plan-now"></span></button></li>
       <li><button id="set-upload"><b>Add a bank statement</b><span>PDF, photo or CSV</span></button></li>
       <li><button id="set-key"><b>Sarvam API key</b><span id="set-key-now"></span></button></li>
+      <li id="demo-row"><button id="set-demo"><b id="set-demo-title"></b><span id="set-demo-sub"></span></button></li>
       <li><button id="set-mode"><b id="set-mode-title"></b><span id="set-mode-sub"></span></button></li>
       <li id="install-row"><button id="install"><b>Install Savey</b><span>Opens from your home screen, full screen</span></button></li>
       <li><button id="export"><b>Download my data</b><span>One JSON file</span></button></li>

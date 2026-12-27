@@ -168,24 +168,44 @@ export const inMonth = (rows, now) => rows.filter(r => { const d = new Date(r.ts
 export function goalPlan(goal, now, extraWeekly = 0) {
   if (!goal) return null;
   const left = Math.max(0, goal.amount - goal.saved);
-  const days = Math.max(1, dayGap(now, new Date(goal.by + 'T12:00')));
+  const end = goal.by ? new Date(goal.by + 'T12:00') : new Date(now.getFullYear(), now.getMonth() + 1, 0, 12);   // no date: this month
+  const days = Math.max(1, dayGap(now, end));
   const perDay = left / days;
   const faster = left ? Math.ceil(left / (perDay + extraWeekly / 7)) : 0;
   return { left, days, perDay, perMonth: Math.min(left, perDay * MONTH_DAYS), sooner: days - faster };
 }
 
+// One number drives everything: the monthly limit. A day's share of it is the daily limit.
+export const monthDays = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+export const dailyLimit = (state, date) => state.monthly / monthDays(date);
+
 export function safeToday(state, now) {
   const rows = inMonth(everyday(state), now);
   const today = sum(rows.filter(r => dayGap(r.ts, now) === 0));
   const before = sum(rows.filter(r => dayGap(r.ts, now) > 0));
-  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const daysLeft = lastDay - now.getDate() + 1;
-  if (!state.profile?.income) return { mode: 'limit', today, before, daysLeft, lastDay, allowance: state.limit, left: state.limit - today, budget: state.limit * lastDay };
-  const goal = goalPlan(state.goal, now)?.perMonth || 0;
-  const budget = state.profile.income - state.profile.fixed - goal;
-  const allowance = Math.max(0, (budget - before) / daysLeft);
-  return { mode: 'plan', today, before, daysLeft, lastDay, goal, budget, allowance, left: allowance - today };
+  const lastDay = monthDays(now), daysLeft = lastDay - now.getDate() + 1, allowance = dailyLimit(state, now);
+  return { today, before, daysLeft, lastDay, allowance, left: allowance - today, budget: state.monthly };
 }
+
+// What each finished day left unspent, from the first spend onwards. An overspent day takes it back.
+export function savings(state, now) {
+  const rows = everyday(state).filter(r => dayGap(r.ts, now) > 0), days = [];
+  if (rows.length) {
+    const spent = new Map();
+    for (const r of rows) { const k = +startOfDay(r.ts); spent.set(k, (spent.get(k) || 0) + r.amount); }
+    const end = startOfDay(now);
+    for (const d = new Date(Math.min(...spent.keys())); d < end; d.setDate(d.getDate() + 1)) {
+      const out = spent.get(+d) || 0;
+      days.push({ date: new Date(d), spent: out, saved: dailyLimit(state, d) - out });
+    }
+  }
+  const mine = days.filter(d => d.date.getMonth() === now.getMonth() && d.date.getFullYear() === now.getFullYear());
+  const add = list => list.reduce((a, d) => a + d.saved, 0);
+  return { days: mine, month: add(mine), total: add(days) };
+}
+
+// The goal holds what was already put by, plus everything saved under the limit
+export const filledGoal = (state, now) => state.goal && { ...state.goal, saved: state.goal.saved + Math.max(0, Math.round(savings(state, now).total)) };
 
 export function weekSpend(state, now) {
   const monday = startOfDay(now); monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);

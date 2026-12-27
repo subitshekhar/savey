@@ -45,5 +45,27 @@ export function samplePlaces() {
 export const sceneMoment = s => ({
   ts: at(23, s.hour, s.minute), ...(s.place ? PLACES[s.place] : { lat: 12.90, lng: 77.70 })
 });
-export const sampleProfile = { income: 40000, fixed: 18000 };
-export const sampleGoal = { name: 'Goa trip', amount: 24000, by: '2027-06-30', saved: 4000 };
+export const sampleMonthly = 18600;   // 600 a day in January
+
+// A month of made-up spends for trying the limit: each day adds up to somewhere between 500 and 1,500
+const THINGS = [
+  ['lunch', 'Restaurant and cafe meals'], ['dinner', 'Restaurant and cafe meals', 'Swiggy'], ['dinner', 'Restaurant and cafe meals', 'Zomato'],
+  ['groceries', 'Groceries and ration', 'Blinkit'], ['groceries', 'Groceries and ration', 'Zepto'], ['chai and snacks', 'Chai and snacks'],
+  ['cab', 'Auto and cab'], ['medicines', 'Medicines'], ['movie tickets', 'Movies and events'], ['t-shirt', 'Clothes and footwear']
+];
+export function monthSpends(now, random = Math.random) {
+  const rows = [], pick = n => Math.floor(random() * n), tens = n => Math.round(n / 10) * 10;
+  for (let day = 1; day <= now.getDate(); day++) {
+    // Today is still going on, so it stays under the 1,000 limit
+    let left = day === now.getDate() ? 500 + pick(31) * 10 : 500 + pick(101) * 10;
+    const count = 2 + pick(2), first = pick(THINGS.length);
+    for (let i = 0; i < count; i++) {
+      const amount = i === count - 1 ? left : tens(left * (.3 + random() * .3));
+      left -= amount;
+      const [item, sub, app] = THINGS[(first + i * 3) % THINGS.length];
+      rows.push({ id: `demo-${day}-${i}`, ts: new Date(now.getFullYear(), now.getMonth(), day, 9 + i * 5, 10).toISOString(), item, amount, ...place(null, sub), source: 'demo', ...(app ? { app } : {}) });
+    }
+  }
+  return rows;
+}
+export const sampleGoal = { name: 'Goa trip', amount: 12000, by: '2027-06-30', saved: 4000 };
