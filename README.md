@@ -56,6 +56,8 @@ The Today screen shows three scores out of 100 for the current month. A fuller r
 
 You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a finished day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount; a name and a date are optional. It can be bigger than a month’s limit, because savings carry over, and the app shows about how many days are left at your average pace of the last 30 days.
 
+The Goal screen has one ring that fills towards the next ₹25,000, so a big goal still moves in weeks. Under it are the time left, the month you’ll finish and what you save a week, and a slider shows how spending less would change them.
+
 The Spends screen has three pictures that show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
 
 ```mermaid
