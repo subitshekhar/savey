@@ -1,5 +1,6 @@
 {
   "name": "savey",
+  "description": "Finds the small UPI payments your bank no longer texts you about, and tracks a monthly limit and saving goal.",
   "private": true,
   "type": "module",
   "engines": { "node": ">=18" },
