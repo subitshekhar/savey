@@ -30,12 +30,14 @@ function h(tag, props = {}, ...kids) {
   el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
   return el;
 }
-function icon(paths) {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
-  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  p.setAttribute('d', paths); s.append(p); return s;
+// The same idea for drawings: an SVG element with its attributes and children
+function svgEl(tag, attrs, ...kids) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  el.append(...kids);
+  return el;
 }
+const icon = paths => svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svgEl('path', { d: paths }));
 const MIC = 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3';
 
 // One list of every subcategory, grouped by category. The plain category name means "not sure which".
@@ -317,12 +319,10 @@ function scores() {
   };
 }
 function ringSvg(score, missing) {
-  const NS = 'http://www.w3.org/2000/svg';
-  const s = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text) e.textContent = text; return e; };
-  const svg = s('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }), circle = { cx: 50, cy: 50, r: 42 };
-  svg.append(s('circle', { ...circle, class: 'ring-track' }));
-  if (score) svg.append(s('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 50 50)', 'stroke-dasharray': `${score} 100`, ...(score === 100 ? { 'stroke-linecap': 'butt' } : {}) }));
-  svg.append(s('text', { x: 50, y: 61, 'text-anchor': 'middle' }, score ?? (missing === 'goal' ? '+' : '–')));
+  const svg = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }), circle = { cx: 50, cy: 50, r: 42 };
+  svg.append(svgEl('circle', { ...circle, class: 'ring-track' }));
+  if (score) svg.append(svgEl('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 50 50)', 'stroke-dasharray': `${score} 100`, ...(score === 100 ? { 'stroke-linecap': 'butt' } : {}) }));
+  svg.append(svgEl('text', { x: 50, y: 61, 'text-anchor': 'middle' }, (score ?? (missing === 'goal' ? '+' : '–')) || ''));
   return svg;
 }
 function renderScores() {
@@ -453,19 +453,17 @@ function renderRing(rows, total) {
   }));
   $('ring-title').textContent = !slices.length ? 'No spends to show' : slices.length === 1 ? `It’s all ${slices[0].label}` : `${slices[0].label} takes the most`;
   if (!slices.length) return $('ring').replaceChildren(h('p', { class: 'muted' }, 'Add a spend and the ring fills up.'));
-  const NS = 'http://www.w3.org/2000/svg';
-  const s = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; };
-  const svg = s('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' });
+  const svg = svgEl('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' });
   let from = 0;
   for (const x of slices) {
     const len = x.share * 100, gap = slices.length > 1 ? .6 : 0;
-    const arc = s('circle', { cx: 100, cy: 100, r: 80, pathLength: 100, style: x.style, transform: 'rotate(-90 100 100)', 'stroke-dasharray': `${Math.max(.3, len - gap)} 100`, 'stroke-dashoffset': -from });
+    const arc = svgEl('circle', { cx: 100, cy: 100, r: 80, pathLength: 100, style: x.style, transform: 'rotate(-90 100 100)', 'stroke-dasharray': `${Math.max(.3, len - gap)} 100`, 'stroke-dashoffset': -from });
     if (x.pick) arc.onclick = x.pick;
     svg.append(arc);
     from += len;
   }
-  svg.append(s('text', { x: 100, y: 108, class: 'ring-pct', 'text-anchor': 'middle' }, `${Math.round(slices[0].share * 100)}%`),
-    s('text', { x: 100, y: 132, class: 'ring-name', 'text-anchor': 'middle' }, slices[0].label.length > 18 ? 'biggest part' : slices[0].label));
+  svg.append(svgEl('text', { x: 100, y: 108, class: 'ring-pct', 'text-anchor': 'middle' }, `${Math.round(slices[0].share * 100)}%`),
+    svgEl('text', { x: 100, y: 132, class: 'ring-name', 'text-anchor': 'middle' }, slices[0].label.length > 18 ? 'biggest part' : slices[0].label));
   $('ring').replaceChildren(svg, h('ul', { class: 'key' }, slices.map(x => h('li', {},
     h(x.pick ? 'button' : 'div', { style: x.style, ...(x.pick ? { onclick: x.pick, ...(only ? { 'aria-pressed': pressed('sub', x.key) } : {}) } : {}) },
       h('span', { class: 'swatch' }), h('span', {}, x.label), h('b', {}, rs(x.v)), h('small', {}, `${Math.round(x.share * 100)}%`))))));
@@ -535,8 +533,6 @@ function renderGoal() {
   const filled = core.filledGoal(state, now()), p = core.goalPlan(filled, now(), state.monthly), missing = sum(smallGaps().filter(x => x.status === 'open'));
   const { pace } = core.savings(state, now());
   // The ring fills towards the next milestone, so it moves in weeks even when the goal is years away
-  const NS = 'http://www.w3.org/2000/svg';
-  const svgEl = (tag, a, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; };
   const step = core.nextMilestone(filled.saved, g.amount), share = Math.min(100, filled.saved / step * 100), circle = { cx: 90, cy: 90, r: 74 };
   const next = h('b'), state_ = h('small'), togo = h('b'), ends = h('b'), weekB = h('b'), weekS = h('span'), amount = h('span');
   const cell = (value, label) => h('p', {}, value, label);
