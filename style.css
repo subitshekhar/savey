@@ -26,7 +26,6 @@ button, input, select { font: inherit; color: inherit; }
 button, select, summary, input[type=range], input[type=checkbox] { cursor: pointer; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .muted, .lede { color: var(--muted); }
 .lede { margin-top: 8px; max-width: 62ch; }
 .small { font-size: 15px; }
@@ -73,7 +72,6 @@ summary { min-height: 44px; display: inline-flex; align-items: center; font-weig
 summary::-webkit-details-marker { display: none; }
 .safe dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 16px; text-align: left; background: var(--paper); border-radius: 18px; padding: 14px 18px; }
 dd { text-align: right; font-weight: 650; }
-.sumline { border-top: 1px solid var(--field); padding-top: 6px; }
 .meters { display: grid; gap: 14px; }
 .saved-line { display: block; margin-top: 6px; }
 .saved-line .up { color: var(--accent); } .saved-line .down { color: var(--over); }
@@ -126,7 +124,6 @@ input[type=text], input[type=password], input[type=number], input[type=date] { w
 /* Spends */
 .spends-grid { display: grid; gap: 28px; margin-top: 16px; }
 .spends-grid > * { min-width: 0; }
-.scroll { max-height: 300px; overflow: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 16px; }
 th, td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--rule); }
 th:first-child, td:first-child { text-align: left; }
