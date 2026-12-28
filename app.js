@@ -1,7 +1,7 @@
 import * as core from './core.js';
 import { guess } from './guess.js';
 import * as sample from './sample.js';
-import { MAP, CATS, COLOURS, EXEMPT, ELSEWHERE, findApp, guessCat, migrate, wayOf } from './categories.js';
+import { MAP, CATS, COLOURS, EXEMPT, findApp, guessCat, migrate } from './categories.js';
 import { QUICK, inPeriod, totals, fold, weekday, byWeekday, grade, limitScore, namedScore, goalScore } from './insights.js';
 import * as statement from './statement.js';
 import { loggedEntries, findMatches, edited, removeEntry, isoDay, noon } from './changes.js';
