@@ -175,13 +175,17 @@ export function goalPlan(goal, now, monthly) {
   const open = !goal.by && goal.amount > monthly;
   return { left, days, perDay, open, perMonth: open ? 0 : Math.min(left, perDay * MONTH_DAYS) };
 }
+// What it takes to have a dated goal full in time. Money left under the limit is what gets saved,
+// so needing more a day than the limit allows means the date can't be made.
+export function onTrack(goal, plan, pace, now, monthly) {
+  if (dayGap(now, new Date(goal.by + 'T12:00')) <= 0) return { state: 'past' };
+  if (plan.perDay <= pace) return { state: 'ok' };
+  if (plan.perDay > monthly / monthDays(now)) return { state: 'never' };
+  return { state: 'short', extra: Math.ceil(plan.perDay - pace) };
+}
 // Days until the goal is full at this saving rate; null when nothing is being saved
 export const daysToSave = (left, perDay) => perDay > 0 && left / perDay <= 36500 ? Math.ceil(left / perDay) : null;
 
-// The next step on the way to a goal: each ₹25,000, and finally the goal itself
-export const nextMilestone = (saved, amount) => Math.min(amount, (Math.floor(saved / 25000) + 1) * 25000);
-
-// One number drives everything: the monthly limit. A day's share of it is the daily limit.
 export const monthDays = d => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
 export const dailyLimit = (state, date) => state.monthly / monthDays(date);
 
@@ -193,21 +197,22 @@ export function safeToday(state, now) {
   return { today, before, daysLeft, lastDay, allowance, left: allowance - today, budget: state.monthly };
 }
 
-// What each finished day left unspent, from the first spend onwards. An overspent day takes it back.
+// What each day left unspent, from the first spend onwards. An overspent day takes it back.
+// Today counts too, so every new spend moves the goal at once.
 export function savings(state, now) {
-  const rows = everyday(state).filter(r => dayGap(r.ts, now) > 0), days = [];
+  const rows = everyday(state).filter(r => dayGap(r.ts, now) >= 0), days = [];
   if (rows.length) {
     const spent = new Map();
     for (const r of rows) { const k = +startOfDay(r.ts); spent.set(k, (spent.get(k) || 0) + r.amount); }
     const end = startOfDay(now);
-    for (const d = new Date(Math.min(...spent.keys())); d < end; d.setDate(d.getDate() + 1)) {
+    for (const d = new Date(Math.min(...spent.keys())); d <= end; d.setDate(d.getDate() + 1)) {
       const out = spent.get(+d) || 0;
       days.push({ date: new Date(d), spent: out, saved: dailyLimit(state, d) - out });
     }
   }
   const mine = days.filter(d => d.date.getMonth() === now.getMonth() && d.date.getFullYear() === now.getFullYear());
   const add = list => list.reduce((a, d) => a + d.saved, 0);
-  // Pace: the average of the last 30 finished days, so one day does not swing a long goal
+  // Pace: the average of the last 30 days, so one day does not swing a long goal
   const recent = days.slice(-30), pace = recent.length ? Math.max(0, add(recent)) / recent.length : 0;
   return { days: mine, month: add(mine), total: add(days), pace };
 }
@@ -215,15 +220,22 @@ export function savings(state, now) {
 // The goal holds what was already put by, plus everything saved under the limit
 export const filledGoal = (state, now) => state.goal && { ...state.goal, saved: state.goal.saved + Math.max(0, Math.round(savings(state, now).total)) };
 
+// The one answer to "how is the goal doing", shared by Today and the Goal screen
+export function goalStatus(state, now) {
+  const goal = filledGoal(state, now);
+  if (!goal) return null;
+  const plan = goalPlan(goal, now, state.monthly), { pace } = savings(state, now);
+  const days = daysToSave(plan.left, pace), late = goal.by ? dayGap(now, new Date(goal.by + 'T12:00')) <= 0 || plan.perDay > pace : !plan.open && days > plan.days;
+  const tone = !plan.left ? 'good' : !days ? 'low' : late ? 'watch' : 'good';
+  const share = Math.min(100, Math.floor(goal.saved / goal.amount * 100));
+  // Score: how much of the needed saving pace you have. A goal with no due date only needs saving at all.
+  const score = tone === 'good' ? 100 : !days ? 0 : Math.min(99, Math.floor(pace / plan.perDay * 100));
+  return { goal, plan, pace, days, tone, share, score, word: tone === 'good' ? 'On track' : tone === 'watch' ? 'Behind' : 'Not saving' };
+}
+
 export function weekSpend(state, now) {
   const monday = startOfDay(now); monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
   return sum(everyday(state).filter(r => new Date(r.ts) >= monday && new Date(r.ts) <= new Date(+startOfDay(now) + DAY - 1)));
-}
-export function projection(state, now) {
-  const rows = inMonth(everyday(state), now);
-  if (new Set(rows.map(r => new Date(r.ts).getDate())).size < 7) return null;   // too little to go on
-  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  return sum(rows) / now.getDate() * last;
 }
 // Running totals per day: what was logged against what really left the account
 export function runningTotals(state, now) {

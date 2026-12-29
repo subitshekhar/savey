@@ -2,10 +2,11 @@ import * as core from './core.js';
 import { guess } from './guess.js';
 import * as sample from './sample.js';
 import { MAP, CATS, COLOURS, EXEMPT, findApp, guessCat, migrate } from './categories.js';
-import { QUICK, inPeriod, totals, fold, weekday, byWeekday, grade, limitScore, namedScore, goalScore } from './insights.js';
+import { QUICK, inPeriod, totals, fold, weekday, byWeekday, grade, limitScore, namedScore, bankSplit } from './insights.js';
 import * as statement from './statement.js';
 import { loggedEntries, findMatches, edited, removeEntry, isoDay, noon } from './changes.js';
 import { drawCard } from './share.js';
+import { factsOf, purchaseOf } from './facts.js';
 
 const { sum, SMALL } = core;
 const $ = id => document.getElementById(id);
@@ -48,7 +49,7 @@ function catSelect(now, label, pick) {
 }
 
 // --- State. Sample and real data never share a key --------------------------
-const REAL = 'savey.v1', SAMPLE = 'savey.sample.v4';
+const REAL = 'savey.v1', SAMPLE = 'savey.sample.v5';
 const blank = () => ({ monthly: 0, history: [], pending: [], gaps: [], rules: {}, goal: null, receipt: null, undo: [] });
 // Older data had income, bills and a daily limit. They become the one monthly limit.
 function upgrade(data) {
@@ -58,7 +59,7 @@ function upgrade(data) {
   return s;
 }
 let isSample = false, state = blank();
-let selected = null, filter = null, period = 'month', only = null, showAll = false, arrive = true, justDone = new Set();
+let selected = null, filter = null, period = 'month', only = null, showAll = false;
 const now = () => isSample ? new Date(sample.SAMPLE_NOW) : new Date();
 
 function read(store, key) { try { return JSON.parse(store.getItem(key)); } catch { return null; } }
@@ -78,7 +79,7 @@ async function openSample(fresh) {
   isSample = true; state = upgrade(next); reset();
 }
 function openReal() { isSample = false; state = upgrade({ ...blank(), ...(read(localStorage, REAL) || {}) }); reset(); }
-function reset() { selected = null; openRing = null; filter = null; only = null; period = 'month'; showAll = false; arrive = true; $('toast').hidden = true; stopVoice(true); save(); render(); }
+function reset() { selected = null; openRing = null; filter = null; only = null; period = 'month'; showAll = false; talk = []; $('toast').hidden = true; stopVoice(true); save(); render(); }
 
 // Adds a statement to a state: matched rows teach payee rules, unmatched ones become gaps
 function absorb(target, rows) {
@@ -87,6 +88,8 @@ function absorb(target, rows) {
   const known = new Set(target.gaps.map(g => g.id));
   const added = m.missing.filter(g => !known.has(g.id));
   target.gaps.push(...added);
+  // ids of logged spends the bank also shows: the "logged" side of Missing
+  target.matched = [...new Set([...(target.matched || []), ...m.matched.map(x => x.entry.id)])];
   target.receipt = { read: m.read, matched: m.matched.length, missing: m.missing.length, bills: m.bills.length, credits: m.credits.length };
   return added;
 }
@@ -144,66 +147,73 @@ const smallGaps = () => state.gaps.filter(g => g.amount <= SMALL).sort((a, b) =>
 const bigGaps = () => state.gaps.filter(g => g.amount > SMALL);
 const openGaps = () => [...smallGaps(), ...bigGaps()].filter(g => g.status === 'open');
 
-function renderGhosts() {
-  const small = smallGaps(), big = bigGaps(), open = openGaps(), total = sum(small);
-  const doneSmall = small.filter(g => g.status !== 'open');
-  if (selected && !state.gaps.some(g => g.id === selected)) selected = null;
-  if (!selected && open.length) selected = (open.find(g => state.rules[g.payee]) || open[0]).id;   // start where Savey already has a good guess
-
-  const title = $('ghost-title'), sub = $('ghost-sub'), foot = $('ghost-foot');
-  const skip = now() >= new Date(2027, 0, 1) ? 'Banks can now skip' : 'From January 2027 banks can skip';
-  if (!state.receipt) {
-    title.textContent = 'Find the spends your bank won’t text you about';
-    sub.textContent = `${skip} the SMS for payments of ₹500 or less. Add a statement to see every payment you forgot to log.`;
-  } else if (!small.length) {
-    title.textContent = 'Nothing is missing';
-    sub.textContent = 'Every payment of ₹500 or less on this statement is in your log.';
-  } else if (doneSmall.length === small.length) {
-    title.textContent = `${rs(total)} found and explained`;
-    sub.textContent = `All ${plural(small.length, 'small payment')} now ${small.length === 1 ? 'has' : 'have'} a name.`;
-  } else {
-    title.textContent = `Your bank ghosted you on ${rs(total)}`;
-    sub.textContent = `${plural(small.length, 'payment')} of ₹500 or less ${small.length === 1 ? 'isn’t' : 'aren’t'} in your log. ${skip} the SMS for these.`;
-  }
-  const todo = small.length - doneSmall.length;
-  $('badge').hidden = !todo; $('badge').textContent = todo;
-  $('badge').setAttribute('aria-label', `${todo} to explain`);
-  $('progress').replaceChildren(...(small.length ? [`${doneSmall.length} of ${small.length} explained`, h('div', { class: 'track' }, h('i', { style: `width:${doneSmall.length / small.length * 100}%` }))] : []));
-
-  const wall = $('wall');
-  wall.classList.toggle('arrive', arrive);
-  wall.replaceChildren(...[...small, ...big].map((g, i) => {
-    const done = g.status !== 'open';
-    const name = { done: g.item, self: 'to myself', flagged: 'check this' }[g.status];
-    const b = h('button', {
-      class: `bubble${done ? ' done' : ''}${g.status === 'flagged' ? ' flagged' : ''}${justDone.has(g.id) ? ' pop' : ''}`,
-      style: `${colour(g.status === 'done' ? g.cat : 'Other')}; --i:${i}; flex-grow:${Math.round(g.amount / 20)}`,
-      'aria-pressed': String(g.id === selected),
-      'aria-label': `${rs(g.amount)} to ${g.payee}, ${shortDate(g.ts)}, ${done ? name : 'not explained yet'}`,
-      onclick: () => { selected = g.id; stopVoice(true); renderGhosts(); focusAsk(); }
-    }, rs(g.amount), done && h('small', {}, name));
-    return b;
-  }));
-  if (arrive) setTimeout(() => wall.classList.remove('arrive'), 1200);
-  arrive = false; justDone.clear();
-
-  const parts = [];
-  if (!state.receipt) {
-    parts.push(h('button', { class: 'btn solid', onclick: openUpload }, 'Add a statement'),
-      !isSample && h('button', { class: 'text', onclick: () => trySample() }, 'Try with sample data'));
-  } else {
-    const r = state.receipt;
-    parts.push(h('button', { class: 'btn solid', onclick: openShare, disabled: !small.length }, 'Share my count'),
-      h('button', { class: 'text', onclick: openUpload }, isSample ? 'Use my own statement' : 'Add another statement'));
-    const left = [r.bills && plural(r.bills, 'bill'), r.credits && plural(r.credits, 'credit')].filter(Boolean).join(' and ');
-    parts.push(h('p', { class: 'small' },
-      `${plural(r.read, 'row')} read: ${r.matched} in your log, ${r.missing} missing${left ? `, ${left} left out` : ''}.` +
-      (big.length ? ` The total above leaves out ${plural(big.length, 'bigger payment')} (${rs(sum(big))}).` : '')));
-  }
-  foot.replaceChildren(...parts.filter(Boolean));
-  renderAsk();
-  if (screen === 'missing') wall.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+// Names a batch of payments at once, and remembers the answer for that merchant
+function answerGaps(batch, item, place, status = 'done') {
+  const label = status === 'done' ? cap(item) : status === 'self' ? 'Moved to yourself' : 'Marked to check with your bank';
+  change(batch.length > 1 ? `${label}, for ${batch.length} payments` : label, () => {
+    for (const x of batch) Object.assign(x, status === 'done' ? { status, item, ...place } : { status });
+    if (status === 'done') state.rules[batch[0].payee] = { item, ...place };
+    selected = null;
+  });
 }
+const openAsk = id => { selected = id; stopVoice(true); renderGhosts(); focusAsk(); };
+const closeAsk = () => { selected = null; stopVoice(true); renderGhosts(); $('ghost-title').focus(); };
+
+// One row per merchant; the button names all of that merchant's payments
+function merchantRow(list) {
+  const g = list[0], total = sum(list), open = g.status === 'open', s = suggestions(g);
+  const meta = list.length === 1 ? `${rs(total)}, ${shortDate(g.ts)}` : `${list.length} payments, ${rs(total)}`;
+  const main = h('button', { class: 'who', 'aria-label': `${g.payee}, ${meta}. Details.`, onclick: () => openAsk(g.id) }, h('b', {}, g.payee), h('span', {}, meta));
+  const word = !open ? { done: cap(g.item || ''), self: 'To myself', flagged: 'Check with bank' }[g.status] : s.sure ? `${cap(s.list[0])}${s.learned ? ' ✓' : '?'}` : 'What was it?';
+  const act = h('button', {
+    class: `chip${open && s.learned ? ' best' : ''}`, 'aria-label': open && s.sure ? `${g.payee} was ${s.list[0]}` : `${word}, ${g.payee}`,
+    onclick: () => open && s.sure ? answerGaps(list, s.list[0], filedAs(s.list[0], s)) : openAsk(g.id)
+  }, word);
+  return h('li', {}, main, act);
+}
+const byPayee = gaps => Object.values(gaps.reduce((o, g) => ((o[g.payee] ||= []).push(g), o), {}))
+  .sort((x, y) => sum(y) - sum(x));
+
+function renderGhosts() {
+  if (selected && !state.gaps.some(g => g.id === selected)) selected = null;
+  const open = openGaps(), split = bankSplit(state);
+  $('badge').hidden = !open.length; $('badge').textContent = open.length;
+  $('badge').setAttribute('aria-label', `${open.length} to explain`);
+
+  const title = $('ghost-title'), sum$ = $('bank-split'), foot = $('ghost-foot');
+  if (!state.receipt) {
+    title.textContent = 'See where your unlogged money went';
+    sum$.replaceChildren(h('p', { class: 'lede' }, 'Add a bank statement to compare it with what you logged.'));
+    $('wall').replaceChildren();
+    foot.replaceChildren(...[h('button', { class: 'btn solid', onclick: openUpload }, 'Add a statement'),
+      !isSample && h('button', { class: 'text', onclick: () => trySample() }, 'Try with sample data')].filter(Boolean));
+    return renderAsk();
+  }
+  // Statements added before matches were kept have no logged side to compare with
+  const known = !!state.matched, total = split.logged + split.missing;
+  title.replaceChildren(h('small', {}, known ? 'Left your bank' : 'Not logged'), rs(known ? total : split.missing));
+  const side = (cls, name, v) => h('p', { class: cls }, h('b', {}, rs(v)), h('span', {}, name));
+  sum$.replaceChildren(...(known ? [
+    h('div', { class: 'split-bar', 'aria-hidden': 'true' }, h('i', { style: `flex:${split.logged}` }), h('i', { class: 'rest', style: `flex:${split.missing}` })),
+    h('div', { class: 'sides' }, side('in', 'Logged', split.logged), side('out', 'Not logged', split.missing))] : []));
+
+  // Familiar: named before, or the shop's name says enough. The rest is worth a look.
+  const strange = list => !state.rules[list[0].payee] && (list.some(g => g.amount > SMALL) || !suggestions(list[0]).sure);
+  const groups = byPayee(open), flagged = byPayee(state.gaps.filter(g => g.status === 'flagged'));
+  const named = byPayee(state.gaps.filter(g => g.status === 'done' || g.status === 'self'));
+  const block = (name, lists, cls = '') => lists.length && [h('h2', {}, name), h('ul', { class: `merchants ${cls}` }, lists.map(merchantRow))];
+  $('wall').replaceChildren(...[
+    !open.length && !flagged.length && h('p', { class: 'muted' }, 'Everything is logged.'),
+    block('Look into these', [...flagged, ...groups.filter(strange)], 'look'),
+    block('Looks familiar', groups.filter(l => !strange(l))),
+    named.length && h('details', {}, h('summary', {}, `Named (${named.length})`), h('ul', { class: 'merchants' }, named.map(merchantRow)))
+  ].flat().filter(Boolean));
+  foot.replaceChildren(h('button', { class: 'btn solid', onclick: openUpload }, isSample ? 'Use my own statement' : 'Add bank statement'),
+    split.missing > 0 && h('button', { class: 'text', onclick: openShare }, 'Share my count') || '');
+  renderAsk();
+}
+// The category for a name: from the word itself when clear, else from the merchant
+const filedAs = (item, s) => { const c = guessCat(item); return c.sure ? filed(c) : s.filed; };
 const focusAsk = () => {
   const t = $('ask-title'); if (!t) return;
   t.focus({ preventScroll: true });
@@ -228,28 +238,19 @@ function renderAsk() {
   if (g.status !== 'open') {
     const text = { done: `${cap(g.item || '')}, filed under ${g.sub || g.cat}.`, self: 'Moved to yourself, so it doesn’t count as spending.', flagged: 'You don’t recognise this one. Call the number on your card or passbook and ask your bank about it.' }[g.status];
     box.replaceChildren(head, h('p', { class: 'meta' }, when), h('p', { style: 'margin-top:12px' }, text),
-      h('button', { class: 'text', onclick: () => { g.status = 'open'; delete g.item; delete g.cat; delete g.sub; save(); render(); focusAsk(); } }, 'Change the answer'));
+      h('div', { class: 'odd' }, h('button', { class: 'text', onclick: () => { g.status = 'open'; delete g.item; delete g.cat; delete g.sub; save(); render(); focusAsk(); } }, 'Change the answer'),
+        h('button', { class: 'text', onclick: closeAsk }, 'Close')));
     return;
   }
   const others = state.gaps.filter(x => x.status === 'open' && x.id !== g.id && x.payee === g.payee);
   const same = others.length ? h('input', { type: 'checkbox', checked: true }) : null;
   const s = suggestions(g);
-  const answer = (item, place, status = 'done') => {
-    const batch = [g, ...(same?.checked ? others : [])];
-    const label = status === 'done' ? cap(item) : status === 'self' ? 'Moved to yourself' : 'Marked to check with your bank';
-    change(batch.length > 1 ? `${label}, for ${batch.length} payments` : label, () => {
-      for (const x of batch) { Object.assign(x, status === 'done' ? { status, item, ...place } : { status }); justDone.add(x.id); }
-      if (status === 'done') state.rules[g.payee] = { item, ...place };
-      selected = openGaps()[0]?.id || null;
-    });
-    if (selected) focusAsk(); else { $('ghost-title').tabIndex = -1; $('ghost-title').focus(); }
-  };
+  const answer = (item, place, status) => answerGaps([g, ...(same?.checked ? others : [])], item, place, status);
   const input = h('input', { type: 'text', maxLength: 40, autocomplete: 'off', placeholder: 'Something else', 'aria-label': 'Say what it was' });
   const status = h('p', { class: 'small meta', role: 'status' });
   const fromText = t => {
     const item = t.trim().toLowerCase(); if (!item) { status.textContent = 'Type what it was first.'; input.focus(); return; }
-    const c = guessCat(item);
-    answer(item, c.sure ? filed(c) : s.filed);
+    answer(item, filedAs(item, s));
   };
   const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Answer by voice' }, icon(MIC));
   mic.onclick = () => voice(mic, status, d => {
@@ -259,13 +260,14 @@ function renderAsk() {
   box.replaceChildren(...[
     head, h('p', { class: 'meta' }, when),
     h('p', { class: 'q' }, s.learned ? `Last time this was ${s.list[0]}. Same again?` : 'What was it?'),
-    h('div', { class: 'chips' }, s.list.map((t, i) => h('button', { class: `chip${!i && s.sure ? ' best' : ''}`, onclick: () => { const c = guessCat(t); answer(t, c.sure ? filed(c) : s.filed); } }, cap(t)))),
+    h('div', { class: 'chips' }, s.list.map((t, i) => h('button', { class: `chip${!i && s.sure ? ' best' : ''}`, onclick: () => answer(t, filedAs(t, s)) }, cap(t)))),
     h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); fromText(input.value); } }, mic, input, h('button', { class: 'btn solid' }, 'Save')),
     status,
     same && h('label', { class: 'same' }, same, `Same for ${others.length} more from here (${rs(sum(others))})`),
     h('div', { class: 'odd' },
       h('button', { class: 'text', onclick: () => answer(null, null, 'self') }, 'Sent to myself'),
-      h('button', { class: 'text', onclick: () => answer(null, null, 'flagged') }, 'I don’t know this'))
+      h('button', { class: 'text', onclick: () => answer(null, null, 'flagged') }, 'I don’t know this'),
+      h('button', { class: 'text', onclick: closeAsk }, 'Close'))
   ].filter(Boolean));
 }
 
@@ -274,6 +276,7 @@ function renderSafe() {
   const s = core.safeToday(state, now()), left = Math.round(s.left), over = left < 0;
   $('safe-title').textContent = over ? 'Over for today by' : 'Safe to spend today';
   $('safe-num').textContent = (over ? '−' : '') + rs(Math.abs(left));
+  $('safe-num').style.setProperty('--chars', $('safe-num').textContent.length);
   $('safe-num').className = `safe-num${over ? ' over' : left > 0 ? ' left' : ''}`;
   const saved = Math.round(core.savings(state, now()).month);
   $('safe-sub').replaceChildren(`${rs(s.today)} spent of ${rs(s.allowance)} today. `, h('button', { class: 'text', onclick: openPlan }, 'Change limit'),
@@ -297,32 +300,32 @@ function goalMeter() {
   if (!g) return h('div', { class: 'meter' }, h('p', {}, h('b', {}, 'Saving goal'), h('button', { class: 'text', onclick: openGoal }, 'Set a goal')));
   const pct = Math.min(100, g.saved / g.amount * 100), left = g.amount - g.saved;
   return h('div', { class: 'meter' }, h('p', {}, h('b', {}, g.name), `${rs(g.saved)} of ${rs(g.amount)}`),
-    h('div', { class: 'track' }, h('i', { class: pct > 0 ? 'goal some' : 'goal', style: `width:${pct}%` })),
+    h('div', { class: 'track' }, h('i', { class: `goal ${core.goalStatus(state, now()).tone}${pct > 0 ? ' some' : ''}`, style: `width:${pct}%` })),
     h('p', {}, h('span', {}, left > 0 ? timeLeft(left) : 'Goal reached'), h('span', {}, left > 0 ? `${rs(left)} to go` : '')));
 }
 
 // --- Three rings: the month at a glance ---------------------------------------
 let openRing = null, pickedDay = null;
 const WORDS_FOR = { good: 'Good', watch: 'Watch', low: 'Low' };
-const RING_NAMES = { limit: 'Within limit', named: 'Tracked', goal: 'Goal safe' };
+const RING_NAMES = { limit: 'Within limit', named: 'Tracked', goal: 'Goal' };
 const monthDay = d => new Date(now().getFullYear(), now().getMonth(), d);
-// The goal is either on track or not, whatever its score
-const toneOf = (key, x) => key !== 'goal' || x.score === null ? grade(x.score) : x.left >= x.need ? 'good' : x.score >= 50 ? 'watch' : 'low';
-const wordFor = (key, x) => key !== 'goal' ? WORDS_FOR[toneOf(key, x)] : x.left >= x.need ? 'On track' : 'Off track';
+// The goal ring takes its colour and word from the same status as the Goal screen
+const toneOf = (key, x) => key === 'goal' ? x.tone || 'none' : grade(x.score);
+const wordFor = (key, x) => key === 'goal' ? x.word : WORDS_FOR[toneOf(key, x)];
 
 function scores() {
-  const limit = limitScore(state, now()), named = namedScore(state, now()), goal = goalScore(state, now());
+  const limit = limitScore(state, now()), named = namedScore(state, now()), goal = core.goalStatus(state, now());
   return {
     limit: { ...limit, note: limit.score === null ? 'Add a spend' : `${limit.within} of ${plural(limit.days.length, 'day')}` },
     named: { ...named, note: named.score === null ? 'Add a spend' : named.unnamed ? `${rs(named.unnamed)} untracked` : 'All tracked' },
-    goal: { ...goal, note: goal.score === null ? { goal: 'Set a goal', days: 'Needs 7 days' }[goal.missing] : goal.open ? (goal.left >= goal.need ? 'Saving toward it' : 'Not saving this month') : goal.left >= goal.need ? `${rs(goal.left - goal.need)} to spare` : `${rs(goal.need - goal.left)} short` }
+    goal: goal ? { ...goal, note: `${rs(goal.goal.saved)} of ${rs(goal.goal.amount)}` } : { score: null, missing: 'goal', note: 'Set a goal' }
   };
 }
 function ringSvg(score, missing) {
   const svg = svgEl('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' }), circle = { cx: 50, cy: 50, r: 42 };
   svg.append(svgEl('circle', { ...circle, class: 'ring-track' }));
   if (score) svg.append(svgEl('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 50 50)', 'stroke-dasharray': `${score} 100`, ...(score === 100 ? { 'stroke-linecap': 'butt' } : {}) }));
-  svg.append(svgEl('text', { x: 50, y: 61, 'text-anchor': 'middle' }, (score ?? (missing === 'goal' ? '+' : '–')) || ''));
+  svg.append(svgEl('text', { x: 50, y: 61, 'text-anchor': 'middle' }, score ?? (missing === 'goal' ? '+' : '–')));
   return svg;
 }
 function renderScores() {
@@ -349,7 +352,7 @@ function renderPanel(all) {
   box.setAttribute('aria-label', `${RING_NAMES[openRing]} details`);
   const x = all[openRing], [head, ...rest] = { limit: limitPanel, named: namedPanel, goal: goalPanel }[openRing](x);
   // the untracked panel already shows its amounts
-  const note = openRing !== 'named' && x.score !== null && h('p', { class: 'muted' }, openRing === 'limit' ? `${x.note} under your limit` : x.note);
+  const note = openRing === 'limit' && x.score !== null && h('p', { class: 'muted' }, `${x.note} under your limit`);
   box.replaceChildren(...[head, note, ...rest].filter(Boolean));
 }
 const panelHead = text => h('div', { class: 'row-head' }, h('h2', {}, text), h('button', { class: 'text', onclick: () => toggleRing(openRing) }, 'Close'));
@@ -394,17 +397,10 @@ function namedPanel(x) {
 // Two bars on one scale: what will be left, and what the goal needs
 function goalPanel(x) {
   if (x.missing === 'goal') return [panelHead('Pick something to save for'), action('Set a goal', openGoal)];
-  if (x.missing === 'days') return [panelHead('Ready after 7 days of spends')];
-  const ok = x.left >= x.need, max = Math.max(x.left, x.need, 1);
-  const g = core.filledGoal(state, now());
-  if (x.open) return [panelHead(g.saved >= g.amount ? `${g.name} is fully saved` : timeLeft(g.amount - g.saved)), h('p', { class: 'muted' }, `${rs(g.saved)} of ${rs(g.amount)} saved. Likely ${rs(Math.max(0, x.left))} more this month.`)];
-  const line = (label, v, cls) => h('div', { class: `level ${cls}` }, h('p', {}, h('span', {}, label), h('b', {}, rs(v))), h('div', { class: 'track' }, h('i', { style: `width:${Math.max(0, v) / max * 100}%` })));
-  const daysLeft = x.lastDay - now().getDate();
-  const trim = daysLeft ? Math.ceil((x.need - x.left) / daysLeft) : 0;
-  return [panelHead(ok ? `${state.goal.name} is on track` : trim ? `Spend ${rs(trim)} less a day` : `${state.goal.name} is short this month`),
-    line('Likely saved this month', x.left, ok ? 'good' : 'low'),
-    line(`${state.goal.name} needs this month`, x.need, 'need'),
-    h('details', {}, h('summary', {}, 'How this is worked out'), h('dl', {}, [['Monthly limit', rs(x.room)], ['Likely spending', '-' + rs(x.spend)], ['Likely saved', rs(x.left)]].flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)])))];
+  const { goal, plan, pace } = x, left = plan.left;
+  const t = goal.by && left ? core.onTrack(goal, plan, pace, now(), state.monthly) : null;
+  const next = !left ? 'Fully saved' : t?.state === 'short' ? `Save ${rs(t.extra)} more a day to make your date` : t?.state === 'past' ? 'Your date has passed' : t?.state === 'never' ? 'Pick a later date' : timeLeft(left);
+  return [panelHead(goal.name), h('p', {}, next), action('Open goal', () => go('goal'))];
 }
 
 // --- Spends: three pictures of the same money ---------------------------------
@@ -525,26 +521,49 @@ function entryRow(r) {
 
 // --- Goal -------------------------------------------------------------------
 let cut = 0;
+// The goal's date beside the estimate, and what closes the gap when there is one
+function datePlan(g, p, pace) {
+  const full = d => shortDate(d, { year: 'numeric' }), days = core.daysToSave(p.left, pace);
+  const likely = new Date(now()); likely.setDate(likely.getDate() + (days || 0));
+  const t = core.onTrack(g, p, pace, now(), state.monthly);
+  const side = (name, value, cls) => h('p', {}, h('span', {}, name), h('b', { class: cls }, value));
+  const saving = `You save ${rs(pace * 7)} a week now`;
+  const act = {
+    short: ['To make your date', pace > 0 ? `${rs(t.extra)} less a day` : `Save ${rs(t.extra)} a day`],
+    never: ['Even spending nothing won’t do it', 'Pick a later date'],
+    past: ['Your date has passed', 'Pick a new date'],
+    ok: ['To make your date', 'Nothing to change']
+  }[t.state];
+  return {
+    dates: h('div', { class: `card dates${days ? '' : ' low'}` }, side('Goal date', full(g.by + 'T12:00'), ''),
+      side('Likely (estimate)', days ? full(likely) : 'Not saving yet', t.state === 'ok' ? 'up' : 'down')),
+    fix: h('div', { class: `card fix ${t.state}` }, h('span', {}, act[0]), h('b', {}, act[1]), h('small', { class: 'pace' }, saving),
+      (t.state === 'never' || t.state === 'past') && h('button', { class: 'text', onclick: openGoal }, 'Change goal'))
+  };
+}
 function renderGoal() {
   const g = state.goal, box = $('goal');
   if (!g) {
     return box.replaceChildren(h('h1', { id: 'goal-title', tabIndex: -1 }, 'What are you saving for?'), h('p', { class: 'muted' }, 'What you don’t spend under your limit goes into it.'), h('div', { class: 'acts' }, h('button', { class: 'btn solid', onclick: openGoal }, 'Set a goal')));
   }
   const filled = core.filledGoal(state, now()), p = core.goalPlan(filled, now(), state.monthly), missing = sum(smallGaps().filter(x => x.status === 'open'));
-  const { pace } = core.savings(state, now());
-  // The ring fills towards the next milestone, so it moves in weeks even when the goal is years away
-  const step = core.nextMilestone(filled.saved, g.amount), share = Math.min(100, filled.saved / step * 100), circle = { cx: 90, cy: 90, r: 74 };
+  const { pace, tone } = core.goalStatus(state, now());
+  const dated = !!g.by && p.left > 0;
+  if (dated) cut = 0;   // a dated goal states what to cut, so there is no slider
+  // Same figures and colour as the goal ring on Today
+  const share = Math.min(100, filled.saved / g.amount * 100), circle = { cx: 90, cy: 90, r: 74 };
   const next = h('b'), state_ = h('small'), togo = h('b'), ends = h('b'), weekB = h('b'), weekS = h('span'), amount = h('span');
+  const plan = dated ? datePlan(g, p, pace) : null;
   const cell = (value, label) => h('p', {}, value, label);
-  const card = h('div', { class: 'card forecast', 'aria-live': 'polite' },
-    svgEl('svg', { viewBox: '0 0 180 180', role: 'img', 'aria-label': `${rs(filled.saved)} saved of ${rs(step)}` },
+  const card = h('div', { class: `card forecast ${tone}`, 'aria-live': 'polite' },
+    svgEl('svg', { viewBox: '0 0 180 180', role: 'img', 'aria-label': `${rs(filled.saved)} saved of ${rs(g.amount)}` },
       svgEl('defs', {}, svgEl('linearGradient', { id: 'ring-grad', x1: 0, y1: 0, x2: 1, y2: 1 }, svgEl('stop', { offset: 0, class: 'from' }), svgEl('stop', { offset: 1, class: 'to' }))),
       svgEl('circle', { ...circle, class: 'ring-track' }),
       share > 0 ? svgEl('circle', { ...circle, class: 'ring-fill', pathLength: 100, transform: 'rotate(-90 90 90)', 'stroke-dasharray': `${Math.max(1, share)} 100` }) : '',
-      svgEl('text', { x: 90, y: 92, class: 'count' }, rs(filled.saved)), svgEl('text', { x: 90, y: 114, class: 'unit' }, `of ${rs(step)}`)),
+      svgEl('text', { x: 90, y: 92, class: 'count' }, rs(filled.saved)), svgEl('text', { x: 90, y: 114, class: 'unit' }, `of ${rs(g.amount)}`)),
     next, state_,
-    p.left > 0 ? h('div', {}, cell(togo, 'to go'), cell(ends, 'finish'), cell(weekB, weekS)) : '',
-    h('p', { class: 'goal-of' }, `Goal ${rs(g.amount)}`, h('button', { class: 'text', onclick: openGoal }, 'Edit')));
+    ...(plan ? [] : [p.left > 0 ? h('div', { class: 'stats' }, cell(togo, 'to go'), cell(ends, 'finish'), cell(weekB, weekS)) : '',
+    h('p', { class: 'goal-of' }, `Goal ${rs(g.amount)}`, h('button', { class: 'text', onclick: openGoal }, 'Edit'))]));
   // The ring shows today's pace; the slider shows what spending less would change
   const slide = h('input', { type: 'range', min: 0, max: 1000, step: 50, value: cut, id: 'cut', oninput: e => { cut = +e.target.value; tell(); } });
   const tell = () => {
@@ -552,12 +571,10 @@ function renderGoal() {
     slide.setAttribute('aria-valuetext', `${rs(cut)} less a week`);
     const after = core.daysToSave(p.left, pace + cut / 7);
     const date = new Date(now()); date.setDate(date.getDate() + (after || 0));
-    // Behind means past the goal's date, or past month end when the goal fits in a month
-    const status = !p.left ? 'good' : !after ? 'low' : !p.open && after > p.days ? 'watch' : 'good';
-    card.dataset.status = status;
-    state_.textContent = status === 'low' ? 'Not saving yet' : status === 'watch' ? 'Behind your date' : p.open || !p.left ? '' : 'On track';
-    const soon = core.daysToSave(step - filled.saved, pace + cut / 7);
-    next.textContent = !p.left ? 'You’ve got it' : soon ? `${step < g.amount ? 'Next milestone' : 'Yours'} in ${plural(soon, 'day')}` : '';
+    state_.textContent = { good: p.left ? 'On track' : '', watch: 'Behind your date', low: 'Not saving yet' }[tone];
+    const soon = core.daysToSave(p.left, pace + cut / 7);
+    next.textContent = !p.left ? 'You’ve got it' : soon ? `Yours in ${plural(soon, 'day')}` : '';
+    if (plan) next.append(next.textContent ? ' · ' : '', state_);
     togo.textContent = !after ? '–' : after < 60 ? `${after} days` : after < 730 ? `${Math.round(after / 30.44)} mo` : `${Math.round(after / 365)} yr`;
     ends.textContent = after ? date.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '–';
     weekB.textContent = rs(pace * 7 + cut);   // the rate every figure here is worked out from
@@ -565,9 +582,12 @@ function renderGoal() {
   };
   tell();
   box.replaceChildren(...[
-    h('h1', { id: 'goal-title', tabIndex: -1 }, p.left ? g.name : `${g.name} is fully saved`),
+    h('div', { class: 'goal-head' }, h('h1', { id: 'goal-title', tabIndex: -1 }, p.left ? g.name : `${g.name} is fully saved`),
+      plan && h('button', { class: 'text', onclick: openGoal }, 'Edit')),
     card,
-    p.left > 0 && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide),
+    plan?.dates,
+    plan?.fix,
+    p.left > 0 && !dated && h('div', { class: 'card' }, h('label', { htmlFor: 'cut', style: 'font-weight:600' }, amount), slide),
     p.left > 0 && missing > 0 && h('div', { class: 'card' }, h('p', {}, `${rs(missing)} not logged`), h('a', { class: 'text', href: '#missing' }, 'See payments'))
   ].filter(Boolean));
 }
@@ -605,8 +625,18 @@ const voiceHeaders = (type, key = savedKey()) => ({ 'content-type': type, 'x-sav
 // Recording ends by itself: a pause after speech, nothing said at all, or the length limit
 const PAUSE_SECONDS = 2.5, NOTHING_SECONDS = 8, MAX_SECONDS = 25;
 function stopVoice(cancel) { if (rec && rec.state !== 'inactive') { rec.cancelled = !!cancel; rec.stop(); } }
+// Voice needs a key. Without one, the key in the header shakes to point at what is missing.
+function needKey() {
+  if (savedKey()) return false;
+  if (sheet.open) sheet.close();
+  const b = $('key-btn');
+  b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake', 'alert');   // restart the shake; stays red until tapped
+  b.focus({ preventScroll: true });
+  return true;
+}
 async function voice(btn, status, done, label) {
   if (rec) return stopVoice();
+  if (needKey()) return;
   const set = on => { btn.classList.toggle('live', on); btn.setAttribute('aria-label', on ? 'Stop recording' : 'Record your voice'); if (label) label.textContent = on ? 'Stop' : 'Speak'; };
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
@@ -649,6 +679,7 @@ async function voice(btn, status, done, label) {
 // --- Sheets -----------------------------------------------------------------
 const sheet = $('sheet');
 function openSheet(title, ...body) {
+  sheet.className = '';
   sheet.replaceChildren(h('div', { class: 'sheet-head' }, h('h2', { id: 'sheet-title', tabIndex: -1 }, title), h('button', { class: 'text', onclick: () => sheet.close() }, 'Close')), ...body);
   if (!sheet.open) sheet.showModal();
   $('sheet-title').focus();
@@ -739,8 +770,8 @@ function openAdd(moment, listen) {
 function openKey() {
   const have = savedKey(), status = h('p', { role: 'status' });
   const input = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, maxLength: 200, required: true, placeholder: have ? `Current key ends in ${have.slice(-4)}` : 'Paste your key' });
-  const go = h('button', { class: 'btn solid' }, 'Check and save');
-  openSheet('Sarvam API key', h('form', { onsubmit: async e => {
+  const go = h('button', { class: 'btn solid' }, 'OK');
+  openSheet('Add your API key', h('form', { onsubmit: async e => {
     e.preventDefault();
     const key = input.value.trim().replace(/^["']|["']$/g, '');
     if (!/^[\w-]{8,200}$/.test(key)) { status.className = 'err'; status.textContent = 'That doesn’t look like an API key. Copy it again from Sarvam.'; return; }
@@ -754,10 +785,12 @@ function openKey() {
     } catch (err) { status.className = 'err'; status.textContent = err instanceof TypeError ? 'No connection. Try again.' : err.message; }
     finally { go.disabled = false; }
   } },
-    h('p', {}, 'Voice runs on Sarvam. Get a key from ', h('a', { href: 'https://dashboard.sarvam.ai', target: '_blank', rel: 'noopener' }, 'dashboard.sarvam.ai'), ' and paste it here.'),
-    h('p', { class: 'muted' }, 'It stays in this browser, and voice use is charged to your Sarvam account. Don’t add it on a shared computer.'),
+    h('p', { class: 'muted' }, 'For voice. Get one at ', h('a', { href: 'https://dashboard.sarvam.ai', target: '_blank', rel: 'noopener' }, 'dashboard.sarvam.ai'), '. It stays in this browser, and use is charged to your account.'),
     h('label', {}, 'API key', input), status, go,
     have && h('button', { type: 'button', class: 'text', onclick: () => { localStorage.removeItem(KEY); sheet.close(); render(); toast('API key removed'); } }, 'Remove my key')));
+  sheet.className = 'mini';   // a small box in the middle, closed with a cross
+  const cross = sheet.querySelector('.sheet-head button');
+  cross.textContent = '×'; cross.setAttribute('aria-label', 'Close');
   input.focus();
 }
 // Sends a PDF or photo to be read, then waits for the rows. Returns null if the sheet is closed meanwhile.
@@ -802,7 +835,7 @@ function openUpload() {
       else rows = core.parseStatement(await f.text());
       if (isSample) openReal();
       const added = absorb(state, rows);
-      selected = null; arrive = true; save(); render(); sheet.close();
+      selected = null; save(); render(); sheet.close();
       toast((added.length ? `${plural(added.length, 'missing payment')} found` : 'Nothing new is missing') + note);
       go('missing');
     } catch (err) { status.className = 'err'; status.textContent = err.message; }
@@ -856,6 +889,96 @@ async function openShare() {
   await document.fonts.load('800 100px "Anek Latin"').catch(() => {}); draw();
 }
 
+// --- Ask Savey: Prism decides, 105B explains --------------------------------
+let talk = [];   // this visit's chat; never saved
+const ASKS = ['Where is my money going?', 'What should I cut?', 'How do I reach my goal faster?'];
+const VERDICT = { buy: 'Buy it', wait: 'Wait', skip: 'Skip it' };
+const STEPS = { missing: ['Name missing payments', () => go('missing')], goal: ['Set my goal', () => openGoal()], limit: ['Change my limit', () => openPlan()], spends: ['See my spends', () => go('spends')], log: ['Log a spend', () => needKey() || openAdd()] };
+const stepButton = key => h('button', { type: 'button', class: 'btn solid', onclick: () => { sheet.close(); STEPS[key][1](); } }, STEPS[key][0]);
+
+async function insight(body) {
+  const key = savedKey();
+  const res = await fetch('/api/insight', { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { 'x-savey-key': key } : {}) }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error('No connection. Try again.'); });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Insights aren’t available right now.'), { status: res.status });
+  return data;
+}
+
+function openInsight() {
+  const log = h('div', { class: 'talk', role: 'log', 'aria-label': 'Chat with Savey' }), status = h('p', { class: 'small muted', role: 'status' });
+  const input = h('input', { type: 'text', autocomplete: 'off', maxLength: 300, placeholder: 'Ask about your money', 'aria-label': 'Your question' });
+  const thing = h('input', { type: 'text', maxLength: 40, placeholder: 'What', 'aria-label': 'What you want to buy' });
+  const price = h('input', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', placeholder: '₹', 'aria-label': 'Price in rupees', required: true });
+  let busy = false, player = null;
+
+  const listen = text => {
+    const b = h('button', { type: 'button', class: 'text small' }, 'Listen');
+    b.onclick = async () => {
+      player?.pause(); b.disabled = true;
+      try { player = new Audio(`data:audio/wav;base64,${(await insight({ mode: 'speak', text })).audio}`); await player.play(); }
+      catch (e) { status.textContent = e.message; }
+      b.disabled = false;
+    };
+    return b;
+  };
+  const bubble = m => h('div', { class: `bubble ${m.role}` }, h('p', {}, m.content),
+    m.odds && h('ul', { class: 'odds' }, Object.entries(m.odds).map(([k, v]) => h('li', {}, h('span', {}, VERDICT[k]), h('span', { class: 'track' }, h('i', { style: `width:${v}%` })), h('b', {}, `${v}%`)))),
+    m.step && stepButton(m.step), m.role === 'assistant' && listen(m.content));
+  const draw = () => { log.replaceChildren(...talk.map(bubble)); log.scrollTop = log.scrollHeight; };
+
+  // One request at a time. An answer that arrives after the data changed goes to the old chat and is never shown.
+  async function run(said, work) {
+    if (busy) return false;
+    busy = true;
+    const chat = talk, mine = { role: 'user', content: said };
+    chat.push(mine); draw(); status.textContent = 'Thinking…';
+    try { await work(chat); status.textContent = ''; return true; }
+    catch (e) {
+      if (chat.at(-1) === mine) chat.pop();
+      status.replaceChildren(...[`${e.message} `, e.status === 401 && h('button', { type: 'button', class: 'text', onclick: openKey }, 'Add my key')].filter(Boolean));
+      return false;
+    } finally { busy = false; draw(); }
+  }
+  const explain = async (chat, facts, extra = {}) => {
+    const messages = chat.map(({ role, content }) => ({ role, content }));
+    const { answer } = await insight({ mode: 'chat', facts, messages });
+    chat.push({ role: 'assistant', content: answer, ...extra });
+  };
+  const ask = async text => { if (text.trim() && await run(text.trim(), chat => explain(chat, factsOf(state, now())))) input.value = ''; };
+
+  const checkup = () => run('Check my month', async chat => {
+    const facts = factsOf(state, now()), r = await insight({ mode: 'checkup', facts });
+    chat.push({ role: 'assistant', step: r.next.pick, content: [`This month looks ${r.health.toLowerCase()}.`, `${r.onTrack}% chance you stay within your limit.`, r.cut && `Easiest cut: ${r.cut.pick} (${r.cut.sure}% sure).`].filter(Boolean).join('\n') });
+    draw(); status.textContent = 'Looking deeper…';
+    chat.push({ role: 'user', content: 'Why? Give me the deeper picture.' });
+    await explain(chat, facts);
+  });
+  const decide = () => {
+    const amount = +price.value, what = thing.value.trim() || 'this';
+    run(`Should I buy ${what} for ${rs(amount)}?`, async chat => {
+      const facts = { ...factsOf(state, now()) };
+      facts.purchase = { what, ...purchaseOf(facts, amount) };
+      const { verdict } = await insight({ mode: 'afford', facts });
+      chat.push({ role: 'assistant', content: `${VERDICT[verdict.pick]}. ${verdict.sure}% sure.`, odds: verdict.odds });
+      draw(); status.textContent = 'Working out why…';
+      chat.push({ role: 'user', content: `The decision model said "${VERDICT[verdict.pick]}". Explain what this purchase does to my month and goal.` });
+      await explain(chat, facts);
+    });
+  };
+
+  const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Record your voice' }, icon(MIC));
+  mic.onclick = () => voice(mic, status, d => { input.value = d.heard || ''; ask(input.value); });
+  openSheet('Ask Savey',
+    h('div', { class: 'chips asks' }, h('button', { class: 'chip best', onclick: checkup }, 'Check my month'), ASKS.map(q => h('button', { class: 'chip', onclick: () => ask(q) }, q))),
+    h('details', {}, h('summary', {}, 'Should I buy something?'), h('form', { class: 'buy-form', onsubmit: e => { e.preventDefault(); decide(); } }, thing, price, h('button', { class: 'btn quiet' }, 'Decide'))),
+    log, status,
+    h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); ask(input.value); } }, mic, input, h('button', { class: 'btn solid' }, 'Ask')),
+    h('p', { class: 'small muted' }, 'Sends your totals, goal and a few payee names to Sarvam. AI can be wrong; this isn’t financial advice.'));
+  sheet.addEventListener('close', () => player?.pause(), { once: true });
+  draw();
+}
+
 // --- Page -------------------------------------------------------------------
 function render() {
   $('mode-btn').hidden = !isSample; $('mode-btn').textContent = 'Exit sample';
@@ -868,13 +991,18 @@ function render() {
   $('wipe-title').textContent = isSample ? 'Reset the sample' : 'Delete my data'; $('wipe-sub').textContent = isSample ? 'Puts every payment back' : 'Removes everything from this browser';
   $('set-key-now').textContent = savedKey() ? `Yours is added, ending in ${savedKey().slice(-4)}` : 'Add your own to use voice';
   $('scenes').hidden = !isSample;
+  $('key-btn').hidden = !!savedKey();
+  const s = core.safeToday(state, now()), free = Math.round(state.monthly - s.before - s.today);
+  $('ask-line').textContent = free < 0 ? `${rs(-free)} over this month. Ask what to do.` : `${rs(free)} left for ${plural(s.daysLeft, 'day')}. Ask if you can afford it.`;
   renderMoment(); renderGhosts(); renderSafe(); renderScores(); renderSpends(); renderLog(); renderGoal();
 }
 const trySample = fresh => openSample(fresh).then(() => go('today')).catch(() => toast('The sample could not load. Check your connection and try again.'));
 
 $('mode-btn').onclick = $('set-mode').onclick = () => { if (isSample) { openReal(); go('today'); } else trySample(); };
 $('set-plan').onclick = openPlan; $('set-demo').onclick = toggleDemo; $('set-upload').onclick = openUpload; $('set-key').onclick = openKey;
-$('add').onclick = () => openAdd(undefined, true);
+$('ask-savey').onclick = openInsight;
+$('add').onclick = () => needKey() || openAdd(undefined, true);
+$('key-btn').onclick = () => { $('key-btn').classList.remove('shake', 'alert'); openKey(); };
 $('clear-filter').onclick = () => pickCat(null);
 $('more').onclick = () => { showAll = !showAll; renderLog(); };
 $('scene-list').append(...sample.SCENES.map(s => h('button', { class: 'chip', onclick: () => { state.pending = []; newMoment(sample.sceneMoment(s)); } }, s.label)));
@@ -907,6 +1035,8 @@ if (!readLink()) {
   else await openSample().catch(openReal);   // first visit: show it working, clearly labelled
   const name = location.hash.slice(1);
   show(name in SCREENS ? name : 'today');
+  // Ask for the key once, on the first visit
+  if (!savedKey() && !read(localStorage, 'savey.asked')) { try { localStorage.setItem('savey.asked', '1'); } catch {} openKey(); }
 }
 
 // --- Install ----------------------------------------------------------------
