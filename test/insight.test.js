@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { factsOf, purchaseOf } from '../facts.js';
+import { factsOf, purchaseOf, askedAmount, isFollowUp } from '../facts.js';
 import { handleInsight, questions } from '../lib/insight.js';
 
 const state = { monthly: 30000, history: [{ id: 'a', item: 'chai', cat: 'Eating out', amount: 100, ts: '2027-01-10T12:00:00' }], gaps: [], goal: null };
@@ -11,7 +11,18 @@ const env = { SARVAM_API_KEY: 'test-key-123' };
 test('the sums are done before any model sees them', () => {
   assert.equal(facts.left_this_month, 29900);
   assert.equal(facts.days_left_including_today, 22);
-  assert.equal(purchaseOf(facts, 900).left_this_month_after, 29000);
+  assert.equal(facts.left_today, 868);
+  const over = factsOf({ ...state, monthly: 50 }, new Date('2027-01-10T18:00:00'));
+  assert.deepEqual([over.left_today, over.over_month_limit_by], [0, 50]);
+  const p = purchaseOf({ ...state, goal: { name: 'Goa', amount: 25000, saved: 5000 } }, new Date('2027-01-10T18:00:00'), 500);
+  assert.deepEqual([p.left_this_month_after, p.goal.saved_before - p.goal.saved_after], [29400, 500]);
+  assert.ok(p.goal.delay_days > 0);
+  assert.equal(askedAmount('If I were to spend 2,000 rupees today, how will it affect my goal?'), 2000);
+  assert.equal(askedAmount('can I buy shoes for 2k'), 2000);
+  assert.equal(askedAmount('how much can I spend in 20 days?'), null);
+  assert.equal(askedAmount('What should I cut?'), null);
+  assert.ok(isFollowUp('पर अगर मैं खरीद लेता हूँ तो मेरा goal कितने दिन आगे shift होगा?'));
+  assert.ok(!isFollowUp('What should I cut?'));
   assert.deepEqual(Object.keys(questions('checkup', facts)), ['pace', 'health', 'next']);
 });
 
@@ -28,5 +39,5 @@ test('nothing is sent without a key or a question', async () => {
   const never = async () => assert.fail('called Sarvam');
   assert.equal((await handleInsight(post({ mode: 'chat', facts }), {}, never)).status, 401);
   assert.equal((await handleInsight(post({ mode: 'chat', facts, messages: [] }), env, never)).status, 400);
-  assert.equal((await handleInsight(post({ pad: 'x'.repeat(9000) }), env, never)).status, 413);
+  assert.equal((await handleInsight(post({ pad: 'x'.repeat(21_000) }), env, never)).status, 413);
 });

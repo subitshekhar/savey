@@ -6,7 +6,7 @@ import { QUICK, inPeriod, totals, fold, weekday, byWeekday, grade, limitScore, n
 import * as statement from './statement.js';
 import { loggedEntries, findMatches, edited, removeEntry, isoDay, noon } from './changes.js';
 import { drawCard } from './share.js';
-import { factsOf, purchaseOf } from './facts.js';
+import { factsOf, purchaseOf, askedAmount, isFollowUp } from './facts.js';
 
 const { sum, SMALL } = core;
 const $ = id => document.getElementById(id);
@@ -891,9 +891,12 @@ async function openShare() {
 
 // --- Ask Savey: Prism decides, 105B explains --------------------------------
 let talk = [];   // this visit's chat; never saved
-const ASKS = ['Where is my money going?', 'What should I cut?', 'How do I reach my goal faster?'];
+// Kept outside the pop-up: a request outlives it, and whichever pop-up is open shows the result
+let asking = null, askFailed = null, redrawTalk = () => {};
+const ASKS = { 'Cut spends': 'What should I cut?', 'My goal': 'How do I reach my goal faster?' };
 const VERDICT = { buy: 'Buy it', wait: 'Wait', skip: 'Skip it' };
-const STEPS = { missing: ['Name missing payments', () => go('missing')], goal: ['Set my goal', () => openGoal()], limit: ['Change my limit', () => openPlan()], spends: ['See my spends', () => go('spends')], log: ['Log a spend', () => needKey() || openAdd()] };
+const TONE = { buy: 'good', wait: 'watch', skip: 'low', Comfortable: 'good', Steady: 'good', Tight: 'watch', Overspending: 'low' };
+const STEPS = { missing: ['Name missing payments', () => go('missing')], goal: ['Set my goal', () => openGoal()], limit: ['Change my limit', () => openPlan()], spends: ['See my spends', () => go('spends')], log: ['Log a spend', () => openAdd()] };
 const stepButton = key => h('button', { type: 'button', class: 'btn solid', onclick: () => { sheet.close(); STEPS[key][1](); } }, STEPS[key][0]);
 
 async function insight(body) {
@@ -906,14 +909,16 @@ async function insight(body) {
 }
 
 function openInsight() {
-  const log = h('div', { class: 'talk', role: 'log', 'aria-label': 'Chat with Savey' }), status = h('p', { class: 'small muted', role: 'status' });
-  const input = h('input', { type: 'text', autocomplete: 'off', maxLength: 300, placeholder: 'Ask about your money', 'aria-label': 'Your question' });
-  const thing = h('input', { type: 'text', maxLength: 40, placeholder: 'What', 'aria-label': 'What you want to buy' });
+  const log = h('div', { class: 'talk', role: 'log', 'aria-label': 'Chat with Savey' }), status = h('p', { class: 'small err', role: 'status' });
+  const next = h('div', { class: 'chips' });
+  const input = h('input', { type: 'text', autocomplete: 'off', maxLength: 300, placeholder: 'Ask anything', 'aria-label': 'Your question' });
+  const thing = h('input', { type: 'text', maxLength: 40, placeholder: 'Item', 'aria-label': 'What you want to buy' });
   const price = h('input', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', placeholder: '₹', 'aria-label': 'Price in rupees', required: true });
-  let busy = false, player = null;
+  const buy = h('form', { class: 'buy-form', hidden: true, onsubmit: e => { e.preventDefault(); decide(); } }, thing, price, h('button', { class: 'btn solid' }, 'Check'));
+  let player = null;
 
-  const listen = text => {
-    const b = h('button', { type: 'button', class: 'text small' }, 'Listen');
+  const speaker = text => {
+    const b = h('button', { type: 'button', class: 'listen', 'aria-label': 'Listen' }, icon('M4 9v6h4l5 4V5L8 9zM17 9a5 5 0 0 1 0 6'));
     b.onclick = async () => {
       player?.pause(); b.disabled = true;
       try { player = new Audio(`data:audio/wav;base64,${(await insight({ mode: 'speak', text })).audio}`); await player.play(); }
@@ -922,60 +927,93 @@ function openInsight() {
     };
     return b;
   };
-  const bubble = m => h('div', { class: `bubble ${m.role}` }, h('p', {}, m.content),
-    m.odds && h('ul', { class: 'odds' }, Object.entries(m.odds).map(([k, v]) => h('li', {}, h('span', {}, VERDICT[k]), h('span', { class: 'track' }, h('i', { style: `width:${v}%` })), h('b', {}, `${v}%`)))),
-    m.step && stepButton(m.step), m.role === 'assistant' && listen(m.content));
-  const draw = () => { log.replaceChildren(...talk.map(bubble)); log.scrollTop = log.scrollHeight; };
+  const bar = (name, v) => h('li', {}, h('span', {}, name), h('span', { class: 'track' }, h('i', { style: `width:${v}%` })), h('b', {}, `${v}%`));
+  const verdictCard = ({ pick, odds }) => [h('b', { class: `big ${TONE[pick]}` }, VERDICT[pick]), h('ul', { class: 'odds' }, Object.entries(odds).map(([k, v]) => bar(VERDICT[k], v)))];
+  const monthCard = r => (r.empty ? [h('b', { class: 'big' }, 'Nothing logged yet'), stepButton('log')] : [
+    ...(r.over ? [h('b', { class: 'big low' }, `Over by ${rs(r.over)}`)] : [h('b', { class: `big ${TONE[r.health] || ''}` }, r.health), h('ul', { class: 'odds' }, bar('On track', r.onTrack))]),
+    r.cut && h('p', { class: 'cut' }, 'Cut ', h('b', {}, r.cut.pick)), stepButton(r.next.pick)]).filter(Boolean);
+  // Before and after, so the effect is seen rather than read
+  const effectCard = p => h('ul', { class: 'effect' }, [['Today', p.left_today_before, p.left_today_after], ['Month', p.left_this_month_before, p.left_this_month_after],
+    p.goal && [p.goal.name, p.goal.saved_before, p.goal.saved_after]].filter(Boolean).map(([name, was, will]) =>
+    h('li', {}, h('span', {}, name), h('span', {}, rs(was), ' → ', h('b', { class: will < was ? 'down' : '' }, rs(will))))),
+    p.goal?.delay_days > 0 && h('li', {}, h('span', {}, 'Goal later by'), h('b', { class: 'down' }, plural(p.goal.delay_days, 'day'))));
+  const bubble = m => h('div', { class: `bubble ${m.role}` },
+    ...[m.verdict ? verdictCard(m.verdict) : m.month ? monthCard(m.month) : [m.effect && effectCard(m.purchase), h('p', {}, m.content)].filter(Boolean)].flat(),
+    m.role === 'assistant' && speaker(m.content));
+
+  const tile = (name, path, onclick) => h('button', { type: 'button', class: 'tile', onclick }, icon(path), name);
+  const chip = (name, onclick, tone = '') => h('button', { type: 'button', class: `chip ${tone}`, onclick }, name);
+  const askBuy = () => { buy.hidden = false; thing.focus(); };
+  const draw = () => {
+    const busy = asking === talk;
+    status.replaceChildren(...(askFailed ? [`${askFailed.message} `, askFailed.status === 401 && h('button', { type: 'button', class: 'text', onclick: openKey }, 'Add my key')].filter(Boolean) : []));
+    const starters = !talk.length && !busy;
+    log.replaceChildren(...(starters ? [h('div', { class: 'tiles' },
+      tile('My month', 'M4 19V5M4 19h16M8 15l4-5 3 3 4-6', () => checkup()),
+      tile('Can I buy?', 'M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0', askBuy),
+      tile('Cut spends', 'M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 8l12 9M8 16L20 7', () => ask(ASKS['Cut spends'])),
+      tile('My goal', 'M6 21V4M6 5h11l-2.5 4L17 13H6', () => ask(ASKS['My goal'])))] : talk.map(bubble)),
+      ...(busy ? [h('div', { class: 'bubble dots', 'aria-label': 'Thinking' }, h('i'), h('i'), h('i'))] : []));
+    // Quick follow-ups once there is something to follow up on
+    next.replaceChildren(...(starters || busy ? [] : [talk.at(-1)?.role === 'assistant' && chip('Why?', () => ask('Why?'), 'why'),
+      chip('Can I buy?', askBuy), chip('My goal', () => ask(ASKS['My goal']))].filter(Boolean)));
+    // Show the start of the newest answer, not its end
+    const last = log.lastElementChild;
+    log.scrollTop = last ? last.offsetTop - log.offsetTop : 0;
+  };
 
   // One request at a time. An answer that arrives after the data changed goes to the old chat and is never shown.
   async function run(said, work) {
-    if (busy) return false;
-    busy = true;
+    if (asking === talk) return false;
     const chat = talk, mine = { role: 'user', content: said };
-    chat.push(mine); draw(); status.textContent = 'Thinking…';
-    try { await work(chat); status.textContent = ''; return true; }
+    asking = chat; askFailed = null; buy.hidden = true;
+    chat.push(mine); draw();
+    try { await work(chat); return true; }
     catch (e) {
       if (chat.at(-1) === mine) chat.pop();
-      status.replaceChildren(...[`${e.message} `, e.status === 401 && h('button', { type: 'button', class: 'text', onclick: openKey }, 'Add my key')].filter(Boolean));
+      if (chat === talk) askFailed = e;
       return false;
-    } finally { busy = false; draw(); }
+    } finally { if (asking === chat) asking = null; redrawTalk(); }
   }
-  const explain = async (chat, facts, extra = {}) => {
-    const messages = chat.map(({ role, content }) => ({ role, content }));
-    const { answer } = await insight({ mode: 'chat', facts, messages });
-    chat.push({ role: 'assistant', content: answer, ...extra });
+  const ask = async text => {
+    if (!text.trim()) return;
+    if (await run(text.trim(), async chat => {
+      const messages = chat.map(({ role, content }) => ({ role, content }));
+      // A sum in the question is worked out here; a follow-up keeps the one just discussed
+      const amount = askedAmount(text), purchase = amount ? purchaseOf(state, now(), amount)
+        : isFollowUp(text) && !Object.values(ASKS).includes(text) ? chat.findLast(m => m.purchase)?.purchase : null;
+      const { answer } = await insight({ mode: 'chat', facts: { ...factsOf(state, now()), ...(purchase && { purchase }) }, messages });
+      chat.push({ role: 'assistant', content: answer, purchase, effect: !!purchase });
+    })) input.value = '';
   };
-  const ask = async text => { if (text.trim() && await run(text.trim(), chat => explain(chat, factsOf(state, now())))) input.value = ''; };
-
-  const checkup = () => run('Check my month', async chat => {
-    const facts = factsOf(state, now()), r = await insight({ mode: 'checkup', facts });
-    chat.push({ role: 'assistant', step: r.next.pick, content: [`This month looks ${r.health.toLowerCase()}.`, `${r.onTrack}% chance you stay within your limit.`, r.cut && `Easiest cut: ${r.cut.pick} (${r.cut.sure}% sure).`].filter(Boolean).join('\n') });
-    draw(); status.textContent = 'Looking deeper…';
-    chat.push({ role: 'user', content: 'Why? Give me the deeper picture.' });
-    await explain(chat, facts);
+  const checkup = () => run('My month', async chat => {
+    const facts = factsOf(state, now());
+    if (!facts.spent_this_month) return chat.push({ role: 'assistant', month: { empty: true }, content: 'Nothing is logged this month yet.' });
+    const month = { ...await insight({ mode: 'checkup', facts }), over: facts.over_month_limit_by };
+    const verdict = month.over ? `Over the monthly limit by ${rs(month.over)}.` : `This month looks ${month.health}. ${month.onTrack}% chance of staying within the limit.`;
+    chat.push({ role: 'assistant', month, content: `${verdict}${month.cut ? ` Cut ${month.cut.pick}.` : ''}` });
   });
   const decide = () => {
     const amount = +price.value, what = thing.value.trim() || 'this';
-    run(`Should I buy ${what} for ${rs(amount)}?`, async chat => {
-      const facts = { ...factsOf(state, now()) };
-      facts.purchase = { what, ...purchaseOf(facts, amount) };
-      const { verdict } = await insight({ mode: 'afford', facts });
-      chat.push({ role: 'assistant', content: `${VERDICT[verdict.pick]}. ${verdict.sure}% sure.`, odds: verdict.odds });
-      draw(); status.textContent = 'Working out why…';
-      chat.push({ role: 'user', content: `The decision model said "${VERDICT[verdict.pick]}". Explain what this purchase does to my month and goal.` });
-      await explain(chat, facts);
+    run(`${thing.value.trim() || 'Buy'} ${rs(amount)}?`, async chat => {
+      const purchase = { what, ...purchaseOf(state, now(), amount) };
+      const { verdict } = await insight({ mode: 'afford', facts: { ...factsOf(state, now()), purchase } });
+      chat.push({ role: 'assistant', verdict, purchase, content: `${VERDICT[verdict.pick]}: ${what} for ${rs(amount)}.` });
+      thing.value = price.value = '';
     });
   };
 
-  const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Record your voice' }, icon(MIC));
-  mic.onclick = () => voice(mic, status, d => { input.value = d.heard || ''; ask(input.value); });
-  openSheet('Ask Savey',
-    h('div', { class: 'chips asks' }, h('button', { class: 'chip best', onclick: checkup }, 'Check my month'), ASKS.map(q => h('button', { class: 'chip', onclick: () => ask(q) }, q))),
-    h('details', {}, h('summary', {}, 'Should I buy something?'), h('form', { class: 'buy-form', onsubmit: e => { e.preventDefault(); decide(); } }, thing, price, h('button', { class: 'btn quiet' }, 'Decide'))),
-    log, status,
-    h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); ask(input.value); } }, mic, input, h('button', { class: 'btn solid' }, 'Ask')),
-    h('p', { class: 'small muted' }, 'Sends your totals, goal and a few payee names to Sarvam. AI can be wrong; this isn’t financial advice.'));
-  sheet.addEventListener('close', () => player?.pause(), { once: true });
+  const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Ask by voice' }, icon(MIC));
+  mic.onclick = () => voice(mic, status, d => { status.textContent = ''; input.value = d.heard || ''; ask(input.value); });
+  openSheet('Ask Savey', log, next, buy, status,
+    h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); ask(input.value); } }, input,
+      h('button', { class: 'send', 'aria-label': 'Send' }, icon('M12 19V5M6 11l6-6 6 6')), mic),
+    h('p', { class: 'fine' }, 'Shares spends with Sarvam · AI can be wrong'));
+  sheet.className = 'ask-sheet';
+  const cross = sheet.querySelector('.sheet-head button');
+  cross.textContent = '×'; cross.setAttribute('aria-label', 'Close');
+  sheet.addEventListener('close', () => { player?.pause(); askFailed = null; }, { once: true });
+  redrawTalk = draw;
   draw();
 }
 
@@ -992,8 +1030,6 @@ function render() {
   $('set-key-now').textContent = savedKey() ? `Yours is added, ending in ${savedKey().slice(-4)}` : 'Add your own to use voice';
   $('scenes').hidden = !isSample;
   $('key-btn').hidden = !!savedKey();
-  const s = core.safeToday(state, now()), free = Math.round(state.monthly - s.before - s.today);
-  $('ask-line').textContent = free < 0 ? `${rs(-free)} over this month. Ask what to do.` : `${rs(free)} left for ${plural(s.daysLeft, 'day')}. Ask if you can afford it.`;
   renderMoment(); renderGhosts(); renderSafe(); renderScores(); renderSpends(); renderLog(); renderGoal();
 }
 const trySample = fresh => openSample(fresh).then(() => go('today')).catch(() => toast('The sample could not load. Check your connection and try again.'));

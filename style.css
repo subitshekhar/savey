@@ -285,7 +285,7 @@ dialog label { font-weight: 600; display: grid; gap: 5px; }
   .safe { padding-top: 26px; }
   .safe h1 { font-size: 22px; }
   .safe-num { font-size: min(136px, 170cqi / var(--chars, 4)); }
-  .today-list { grid-column: 1 / -1; }
+  .today-list { grid-column: 2; grid-row: 1 / span 3; padding-top: 26px; }
   .split { flex-direction: row; gap: 32px; padding: 0 40px; }
   .pane { padding: 14px 4px 40px; }
   .ask { width: 370px; max-height: none; align-self: flex-start; margin-top: 20px; border: 1px solid var(--rule); border-radius: 24px 24px 24px 5px; padding: 22px; box-shadow: none; }
@@ -367,19 +367,46 @@ dialog.mini input { width: 100%; }
 @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
 @media (max-width: 899px) { .bar a.icon-btn { width: 40px; margin-right: -8px; } #key-btn { width: 40px; margin-right: -10px; } }
 
-/* Ask Savey: one row on Today, a chat in the sheet */
-.ask-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; cursor: pointer; }
-.ask-card b, .ask-card #ask-line { display: block; }
-.ask-card #ask-line { color: var(--muted); font-size: 15px; }
-.talk { display: grid; gap: 8px; margin: 12px 0; max-height: 40dvh; overflow-y: auto; }
-.talk:empty { display: none; }
-.bubble { display: grid; gap: 8px; justify-items: start; padding: 10px 14px; border-radius: 18px; background: var(--tint); white-space: pre-wrap; overflow-wrap: anywhere; }
-.bubble.user { justify-self: end; max-width: 85%; background: var(--pill); color: var(--on-pill); }
+/* Ask Savey: one row under the limits, a chat in the sheet */
+.ask-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer; }
+.ask-card b { flex: 1; }
+.ask-card svg, .tile svg, .send svg, .listen svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ask-card svg:first-child, .tile svg { color: var(--accent); }
+dialog.ask-sheet[open] { display: flex; flex-direction: column; gap: 12px; height: min(640px, 88dvh); padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
+dialog.ask-sheet > * { flex: none; margin: 0; }
+dialog.ask-sheet .sheet-head h2 { font-size: 21px; }
+dialog.ask-sheet .sheet-head button { justify-content: center; min-width: 44px; font-size: 26px; text-decoration: none; }
+dialog.ask-sheet .talk { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.talk > * { flex: none; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: auto 0; }
+.tile { display: grid; justify-items: center; gap: 8px; padding: 22px 8px; border: 1px solid var(--rule); border-radius: 20px; background: var(--tint); font-weight: 650; }
+.bubble { align-self: flex-start; display: grid; gap: 10px; justify-items: start; max-width: 90%; padding: 12px 14px; border-radius: 18px; background: var(--tint); white-space: pre-line; overflow-wrap: anywhere; }
+.bubble.user { align-self: flex-end; background: var(--pill); color: var(--on-pill); }
+.bubble.assistant { min-width: 75%; }
+.big { font-size: 28px; line-height: 1.1; }
+.big.good { color: var(--good); } .big.watch { color: var(--watch); } .big.low { color: var(--low); }
 .odds { justify-self: stretch; }
-.odds li { display: grid; grid-template-columns: 62px 1fr 44px; gap: 8px; align-items: center; font-size: 15px; }
+.odds li { display: grid; grid-template-columns: 68px 1fr 44px; gap: 8px; align-items: center; font-size: 15px; }
+.odds .track { background: var(--paper); }
 .odds .track i { display: block; }
 .odds b { text-align: right; }
-dialog form.buy-form { grid-template-columns: 1fr 100px auto; gap: 8px; margin-bottom: 8px; }
-dialog form.say-form { display: flex; }
-.asks { flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
-.asks .chip { flex: none; }
+.listen { justify-self: end; display: grid; place-items: center; width: 44px; height: 36px; margin: -4px -8px -6px 0; border: 0; background: none; color: var(--muted); }
+.dots { grid-auto-flow: column; gap: 5px; padding: 16px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); animation: blink 1s infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 50% { opacity: .25; } }
+dialog.ask-sheet .chips { flex: none; }
+.chips:empty, dialog.ask-sheet .err:empty { display: none; }
+dialog.ask-sheet .chip { min-height: 40px; padding: 4px 14px; font-size: 15px; }
+dialog form.buy-form { grid-template-columns: minmax(0, 1fr) 96px auto; gap: 8px; }
+dialog form.say-form { display: flex; align-items: center; }
+.send { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border: 0; border-radius: 50%; background: var(--tint); }
+.fine { color: var(--muted); font-size: 12px; text-align: center; }
+/* Orange marks what to notice */
+.ask-card svg:first-child, .tile:nth-child(even) svg { color: var(--saffron); }
+.cut b { color: var(--saffron); }
+.chip.why { border-color: var(--saffron); color: var(--saffron); }
+/* What a spend would change */
+.effect { justify-self: stretch; display: grid; gap: 4px; white-space: nowrap; font-size: 15px; }
+.effect li { display: flex; justify-content: space-between; gap: 16px; }
+.effect .down { color: var(--saffron); }

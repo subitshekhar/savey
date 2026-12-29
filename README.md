@@ -30,6 +30,35 @@ From 1 January 2027, SMS alerts are optional for payments of ₹500 or less, and
 
 For many people, that text was the only record of a ₹20 chai or a ₹60 auto. One payment is easy to forget. In our sample month, 23 of them add up to ₹2,340.
 
+## Features
+
+| Where | What you can do |
+|---|---|
+| **Today** | See what is safe to spend today, what you have saved this month, and your week, month and goal limits |
+| **Three rings** | Check days within limit, how much spending is tracked and whether the goal is on pace; tap a ring for detail |
+| **Ask Savey** | Chat with your own numbers: month check-up, buy or skip, what-if and advice |
+| **Add a spend** | Say or type it in English, Hindi or a mix; add, change, delete or undo |
+| **Missing** | Add a PDF, photo or CSV statement, find payments you didn't log, and name them shop by shop |
+| **Spends** | See where the money goes, which weekdays cost most and which apps you pay |
+| **Goal** | Set a saving goal, with or without a date, and see how spending less brings it closer |
+| **Share** | Make a picture of your missing payments, without shop names |
+| **Settings** | Change the limit, add your API key, try sample data, download or delete your data, install the app |
+
+It works as an installable web app. In sample mode, **Pretend you just paid** shows how Savey guesses a payment from its time and place.
+
+## Ask Savey
+
+The card under your limits on Today opens a chat.
+
+- **Four one-tap starts:** My month, Can I buy?, Cut spends and My goal.
+- **My month:** how healthy it is, your chance of staying within the limit, what to cut and a button for the next step.
+- **Can I buy?** Buy, wait or skip, with the odds.
+- **What if:** ask "What if I spend 2,000 today?" and see today, the month and your goal before and after, and how many days later you would finish.
+- **Follow-ups:** tap **Why?** or keep asking; the amount you were discussing is remembered.
+- **Voice:** ask by mic, and have any answer read aloud.
+
+The browser does the sums ([`facts.js`](facts.js)). The models judge and explain them, and can be wrong. This is not financial advice.
+
 ## Try it in a minute
 
 1. Open **[savey-tawny.vercel.app](https://savey-tawny.vercel.app)** and tap **Missing**. It shows what left your bank, how much of it you logged, and who got the rest.
@@ -65,6 +94,7 @@ flowchart TD
   V[Voice clip] --> D["/api/log"] --> S[Sarvam Dictate] --> G4[Gemma 4: add, edit, delete, undo]
   G4 --> L[Your log]
   T[Typed spend] --> L
+  L --> F[Sums in the browser] --> Q["/api/insight"] --> R[Sarvam Prism and 105B: Ask Savey]
   P[PDF or photo statement] --> E["/api/extract"] --> DA[Sarvam Document AI] --> M
   C[Bank statement CSV] --> M[Matching in the browser]
   L --> M
@@ -73,16 +103,6 @@ flowchart TD
 ```
 
 **No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js), and the scores are in [`insights.js`](insights.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
-
-## Ask Savey
-
-The card on Today opens a chat about your own numbers:
-
-- **Check my month:** how healthy it is, your chance of staying within the limit, the easiest cut and a button for the next step.
-- **Should I buy something?** Buy, wait or skip, with the odds, then why.
-- **Ask anything,** by typing or voice, in English or Hindi, and have an answer read aloud.
-
-The browser does the sums ([`facts.js`](facts.js)); the models only judge and explain them.
 
 ## Sarvam products
 
@@ -116,7 +136,7 @@ npm start   # http://localhost:4173
 npm test
 ```
 
-For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) before `npm start`. On Vercel, add it as an environment variable to give every visitor voice, or leave it out and let people add their own key in Settings.
+For voice and Ask Savey, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) before `npm start`. On Vercel, add it as an environment variable to give every visitor voice, or leave it out and let people add their own key in Settings.
 
 <details>
 <summary>Files and server functions</summary>
@@ -129,6 +149,8 @@ For voice, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ignores it) befor
 | `dev.js` | Runs the app and voice server on your computer |
 | `statement.js` | Cleans UPI narrations and checks each row against the running balance |
 | `api/extract.js`, `lib/extract.js` | Sends a PDF or photo to Sarvam and collects the rows |
+| `facts.js` | The numbers Ask Savey sends, including what a spend would change |
+| `api/insight.js`, `lib/insight.js` | Ask Savey: decisions, chat and read-aloud |
 | `lib/limit.js` | Per-visitor limits on the shared key |
 | `categories.js` | The categories, subcategories and shopping apps, and the keywords for typed spends |
 | `insights.js` | The sums behind the three rings on Today and the three pictures on Spends |
