@@ -7,6 +7,7 @@ import * as statement from './statement.js';
 import { loggedEntries, findMatches, edited, removeEntry, isoDay, noon } from './changes.js';
 import { drawCard } from './share.js';
 import { factsOf, purchaseOf, askedAmount, isFollowUp } from './facts.js';
+import { LANGS, SPOKEN, isLang, otherScript } from './languages.js';
 
 const { sum, SMALL } = core;
 const $ = id => document.getElementById(id);
@@ -621,7 +622,15 @@ let rec = null, recTimer = 0;
 // The key is kept apart from the spending data, so "Download my data" never includes it
 const KEY = 'savey.key';
 const savedKey = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
-const voiceHeaders = (type, key = savedKey()) => ({ 'content-type': type, 'x-savey-today': isoDay(now()), ...(key ? { 'x-savey-key': key } : {}) });
+// '' means work it out from what is said or typed
+const savedLang = () => { try { const l = localStorage.getItem('savey.lang'); return isLang(l) ? l : ''; } catch { return ''; } };
+const langSelect = () => {
+  const s = h('select', { class: 'lang', 'aria-label': 'Language' }, h('option', { value: '' }, 'Auto language'), ...Object.entries(LANGS).map(([code, name]) => h('option', { value: code, lang: code }, name)));
+  s.value = savedLang();
+  s.onchange = () => { try { localStorage.setItem('savey.lang', s.value); } catch {} for (const other of document.querySelectorAll('select.lang')) other.value = s.value; };
+  return s;
+};
+const voiceHeaders = (type, key = savedKey()) => ({ 'content-type': type, 'x-savey-today': isoDay(now()), 'x-savey-lang': savedLang(), ...(key ? { 'x-savey-key': key } : {}) });
 // Recording ends by itself: a pause after speech, nothing said at all, or the length limit
 const PAUSE_SECONDS = 2.5, NOTHING_SECONDS = 8, MAX_SECONDS = 25;
 function stopVoice(cancel) { if (rec && rec.state !== 'inactive') { rec.cancelled = !!cancel; rec.stop(); } }
@@ -689,7 +698,7 @@ sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
 
 function openAdd(moment, listen) {
   const label = h('span', {}, 'Speak'), mic = h('button', { type: 'button', class: 'btn big-mic' }, icon(MIC), label);
-  const input = h('input', { type: 'text', autocomplete: 'off', placeholder: 'chai 20, auto 60', maxLength: 200 });
+  const input = h('input', { type: 'text', autocomplete: 'off', placeholder: 'chai 20, auto 60', maxLength: 200, dir: 'auto' });
   const status = h('p', { class: 'muted', role: 'status' }, 'Try “chai bees, auto saath”. That makes two entries.');
   const check = h('div', { class: 'check' }), cards = h('div', { class: 'cards' }), go = h('button', { class: 'btn solid', disabled: true }, 'Save');
   let items = [];
@@ -705,7 +714,22 @@ function openAdd(moment, listen) {
     const ok = items.length && items.every(i => i.item.trim() && i.amount > 0);
     go.disabled = !ok; go.textContent = ok ? `Save ${items.length > 1 ? `${items.length} spends, ` : ''}${rs(sum(items))}` : 'Save';
   };
-  input.oninput = () => { items = core.parseSpend(input.value); status.textContent = items.length || !input.value.trim() ? 'Check the amounts before you save.' : 'Add an amount, like “chai 20”.'; show(); };
+  let reading = 0;
+  input.oninput = () => {
+    clearTimeout(reading);
+    items = core.parseSpend(input.value); status.textContent = items.length || !input.value.trim() ? 'Check the amounts before you save.' : 'Add an amount, like “chai 20”.'; show();
+    // The rules above read English. Other scripts go to the model, and the rules' guess stays if that fails.
+    const typed = input.value.trim();
+    if (!savedKey() || !otherScript(typed)) return;
+    status.textContent = 'Reading…'; go.disabled = true;
+    reading = setTimeout(async () => {
+      const d = await fetch('/api/log', { method: 'POST', headers: voiceHeaders('application/json'), body: JSON.stringify({ text: typed }) })
+        .then(r => (r.ok ? r.json() : null)).catch(() => null);
+      if (input.value.trim() !== typed) return;
+      if (d?.items?.length) items = d.items.map(i => ({ ...i, amount: i.amount ?? '' }));
+      status.textContent = 'Check the amounts before you save.'; show();
+    }, 900);
+  };
   const describe = e => `${cap(e.item)} · ${rs(e.amount)} · ${shortDate(e.ts)} · ${e.sub || e.cat}${e.app ? ` · ${e.app}` : ''}`;
   // Nothing already logged is touched until a button here is pressed
   const card = c => {
@@ -763,7 +787,7 @@ function openAdd(moment, listen) {
         done.forEach(i => addEntry(i.item, i.amount, i, 'typed', i.date ? { ...moment, ts: noon(i.date).toISOString() } : moment));
       });
     }
-  }, mic, h('label', {}, 'Or type it', input), status, cards, check, go));
+  }, mic, h('label', {}, 'Or type it', input), langSelect(), status, cards, check, go));
   if (listen) mic.click();   // one tap on the centre button is enough
 }
 
@@ -911,17 +935,18 @@ async function insight(body) {
 function openInsight() {
   const log = h('div', { class: 'talk', role: 'log', 'aria-label': 'Chat with Savey' }), status = h('p', { class: 'small err', role: 'status' });
   const next = h('div', { class: 'chips' });
-  const input = h('input', { type: 'text', autocomplete: 'off', maxLength: 300, placeholder: 'Ask anything', 'aria-label': 'Your question' });
+  const input = h('input', { type: 'text', autocomplete: 'off', maxLength: 300, dir: 'auto', placeholder: 'Ask anything', 'aria-label': 'Your question' });
   const thing = h('input', { type: 'text', maxLength: 40, placeholder: 'Item', 'aria-label': 'What you want to buy' });
   const price = h('input', { type: 'number', min: 1, step: 'any', inputMode: 'decimal', placeholder: '₹', 'aria-label': 'Price in rupees', required: true });
   const buy = h('form', { class: 'buy-form', hidden: true, onsubmit: e => { e.preventDefault(); decide(); } }, thing, price, h('button', { class: 'btn solid' }, 'Check'));
   let player = null;
 
-  const speaker = text => {
+  const speaker = (text, lang = savedLang()) => {
+    if (lang && !SPOKEN.includes(lang)) return null;
     const b = h('button', { type: 'button', class: 'listen', 'aria-label': 'Listen' }, icon('M4 9v6h4l5 4V5L8 9zM17 9a5 5 0 0 1 0 6'));
     b.onclick = async () => {
       player?.pause(); b.disabled = true;
-      try { player = new Audio(`data:audio/wav;base64,${(await insight({ mode: 'speak', text })).audio}`); await player.play(); }
+      try { player = new Audio(`data:audio/wav;base64,${(await insight({ mode: 'speak', text, lang })).audio}`); await player.play(); }
       catch (e) { status.textContent = e.message; }
       b.disabled = false;
     };
@@ -938,8 +963,8 @@ function openInsight() {
     h('li', {}, h('span', {}, name), h('span', {}, rs(was), ' → ', h('b', { class: will < was ? 'down' : '' }, rs(will))))),
     p.goal?.delay_days > 0 && h('li', {}, h('span', {}, 'Goal later by'), h('b', { class: 'down' }, plural(p.goal.delay_days, 'day'))));
   const bubble = m => h('div', { class: `bubble ${m.role}` },
-    ...[m.verdict ? verdictCard(m.verdict) : m.month ? monthCard(m.month) : [m.effect && effectCard(m.purchase), h('p', {}, m.content)].filter(Boolean)].flat(),
-    m.role === 'assistant' && speaker(m.content));
+    ...[m.verdict ? verdictCard(m.verdict) : m.month ? monthCard(m.month) : [m.effect && effectCard(m.purchase), h('p', { dir: 'auto' }, m.content)].filter(Boolean)].flat(),
+    m.role === 'assistant' && speaker(m.content, m.verdict || m.month ? 'en' : m.lang));
 
   const tile = (name, path, onclick) => h('button', { type: 'button', class: 'tile', onclick }, icon(path), name);
   const chip = (name, onclick, tone = '') => h('button', { type: 'button', class: `chip ${tone}`, onclick }, name);
@@ -978,12 +1003,22 @@ function openInsight() {
   const ask = async text => {
     if (!text.trim()) return;
     if (await run(text.trim(), async chat => {
-      const messages = chat.map(({ role, content }) => ({ role, content }));
+      // Other languages are turned into English first, so the sums below can be read from them
+      const mine = chat.at(-1);
+      let asked = text, lang = savedLang();
+      if (otherScript(text) && !(lang === 'hi')) {
+        const r = await insight({ mode: 'english', text, lang });
+        lang = r.lang;
+        if (lang !== 'hi') asked = mine.english = r.english;
+      }
+      const messages = chat.map(({ role, content, english }) => ({ role, content: english || content }));
       // A sum in the question is worked out here; a follow-up keeps the one just discussed
-      const amount = askedAmount(text), purchase = amount ? purchaseOf(state, now(), amount)
-        : isFollowUp(text) && !Object.values(ASKS).includes(text) ? chat.findLast(m => m.purchase)?.purchase : null;
-      const { answer } = await insight({ mode: 'chat', facts: { ...factsOf(state, now()), ...(purchase && { purchase }) }, messages });
-      chat.push({ role: 'assistant', content: answer, purchase, effect: !!purchase });
+      const amount = askedAmount(asked), purchase = amount ? purchaseOf(state, now(), amount)
+        : isFollowUp(asked) && !Object.values(ASKS).includes(asked) ? chat.findLast(m => m.purchase)?.purchase : null;
+      // Hindi asked in Hindi needs no translating
+      const target = lang === 'hi' && otherScript(text) ? '' : lang;
+      const { answer, english } = await insight({ mode: 'chat', lang: target, facts: { ...factsOf(state, now()), ...(purchase && { purchase }) }, messages });
+      chat.push({ role: 'assistant', content: answer, english, lang, purchase, effect: !!purchase });
     })) input.value = '';
   };
   const checkup = () => run('My month', async chat => {
@@ -1005,7 +1040,7 @@ function openInsight() {
 
   const mic = h('button', { type: 'button', class: 'mic', 'aria-label': 'Ask by voice' }, icon(MIC));
   mic.onclick = () => voice(mic, status, d => { status.textContent = ''; input.value = d.heard || ''; ask(input.value); });
-  openSheet('Ask Savey', log, next, buy, status,
+  openSheet('Ask Savey', langSelect(), log, next, buy, status,
     h('form', { class: 'say-form', onsubmit: e => { e.preventDefault(); ask(input.value); } }, input,
       h('button', { class: 'send', 'aria-label': 'Send' }, icon('M12 19V5M6 11l6-6 6 6')), mic),
     h('p', { class: 'fine' }, 'Shares spends with Sarvam · AI can be wrong'));

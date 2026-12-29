@@ -41,3 +41,15 @@ test('nothing is sent without a key or a question', async () => {
   assert.equal((await handleInsight(post({ mode: 'chat', facts, messages: [] }), env, never)).status, 400);
   assert.equal((await handleInsight(post({ pad: 'x'.repeat(21_000) }), env, never)).status, 413);
 });
+
+test('a chosen language is answered in English, then translated', async () => {
+  const sent = [];
+  const fake = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body.model);
+    return Response.json(url.endsWith('/translate') ? { translated_text: `[${body.target_language_code}] ${body.input}` } : { choices: [{ message: { content: 'You have ₹430.' } }] });
+  };
+  const res = await handleInsight(post({ mode: 'chat', lang: 'ta', facts, messages: [{ role: 'user', content: 'How much today?' }] }), env, fake);
+  assert.deepEqual(await res.json(), { answer: '[ta-IN] You have ₹430.', english: 'You have ₹430.' });
+  assert.deepEqual(sent, ['sarvam-105b', 'sarvam-translate:v1']);
+});

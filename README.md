@@ -37,7 +37,7 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 | **Today** | See what is safe to spend today, what you have saved this month, and your week, month and goal limits |
 | **Three rings** | Check days within limit, how much spending is tracked and whether the goal is on pace; tap a ring for detail |
 | **Ask Savey** | Chat with your own numbers: month check-up, buy or skip, what-if and advice |
-| **Add a spend** | Say or type it in English, Hindi or a mix; add, change, delete or undo |
+| **Add a spend** | Say or type it in English or any of the 22 Indian languages; add, change, delete or undo |
 | **Missing** | Add a PDF, photo or CSV statement, find payments you didn't log, and name them shop by shop |
 | **Spends** | See where the money goes, which weekdays cost most and which apps you pay |
 | **Goal** | Set a saving goal, with or without a date, and see how spending less brings it closer |
@@ -68,7 +68,7 @@ The browser does the sums ([`facts.js`](facts.js)). The models judge and explain
 
 ## How it works
 
-1. **Log.** Say or type a spend, in English, Hindi or a mix.
+1. **Log.** Say or type a spend, in English or any of the 22 Indian languages.
 2. **Find.** Add a bank statement. Savey lists every payment that isn't in your log.
 3. **Explain.** Answer once for every payment to the same shop, or mark one you don't recognise so you can check it with your bank.
 4. **Act.** See what is safe to spend today, where the money went, and what the gaps cost your goal. The number on Today is green while you have money left, and coral with a minus sign once you overspend.
@@ -104,6 +104,19 @@ flowchart TD
 
 **No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js), and the scores are in [`insights.js`](insights.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
 
+## Languages
+
+English and all 22 scheduled Indian languages. Pick one in Ask Savey or Add a spend, or leave it on Auto.
+
+| What | Languages | How |
+|---|---|---|
+| Speak a spend or a question | All | Sarvam Dictate |
+| Type a spend | All | English by rules in the browser; other scripts by Gemma 4 |
+| Ask Savey answers | All | Sarvam 105B answers in English, Sarvam Translate turns it into your language (Hindi typed in Hindi goes straight to 105B) |
+| Read aloud | English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu | Bulbul has no voice for the rest |
+
+Screen labels, buttons and the verdict cards are in English. In Auto, a language can be mistaken for a close one (Dogri or Sindhi for Hindi), so pick it from the list.
+
 ## Sarvam products
 
 | Product | Job in Savey | Status |
@@ -119,6 +132,7 @@ flowchart TD
 
 - Your log and CSV statements stay in your browser. There is no account and no database.
 - When you use Ask Savey, your totals, goal, chat and a few payee names go to Sarvam.
+- A spend typed in a non-Latin script goes to Sarvam to be read, if you have added a key.
 - PDF and photo statements go to Sarvam through a server function. Sarvam keeps files for about 8 days. Password-protected PDFs need an unlocked copy.
 - Voice clips go to Sarvam through a server function, so the server's API key never reaches the browser. Visitors using that shared key are limited to about 20 clips every 10 minutes.
 - The app asks each visitor for their own Sarvam key on the first visit, and the mic needs it. They can also add it later in Settings. It stays in their browser, goes with each voice clip or statement, and is never stored or logged by the server.
@@ -152,6 +166,7 @@ For voice and Ask Savey, put `SARVAM_API_KEY=your-key` in a `.env` file (Git ign
 | `facts.js` | The numbers Ask Savey sends, including what a spend would change |
 | `api/insight.js`, `lib/insight.js` | Ask Savey: decisions, chat and read-aloud |
 | `lib/limit.js` | Per-visitor limits on the shared key |
+| `languages.js` | The 22 languages and which of them can be read aloud |
 | `categories.js` | The categories, subcategories and shopping apps, and the keywords for typed spends |
 | `insights.js` | The sums behind the three rings on Today and the three pictures on Spends |
 | `changes.js` | Finds and changes the spends you describe |

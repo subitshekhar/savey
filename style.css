@@ -375,6 +375,7 @@ dialog.mini input { width: 100%; }
 dialog.ask-sheet[open] { display: flex; flex-direction: column; gap: 12px; height: min(640px, 88dvh); padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
 dialog.ask-sheet > * { flex: none; margin: 0; }
 dialog.ask-sheet .sheet-head h2 { font-size: 21px; }
+select.lang { align-self: flex-start; min-height: 44px; padding: 0 10px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; }
 dialog.ask-sheet .sheet-head button { justify-content: center; min-width: 44px; font-size: 26px; text-decoration: none; }
 dialog.ask-sheet .talk { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .talk > * { flex: none; }
