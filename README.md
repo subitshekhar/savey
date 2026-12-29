@@ -8,8 +8,9 @@ Savey compares your bank statement with your spending log and finds the small UP
 
 **Demo video (1:24)**
 
+https://github.com/user-attachments/assets/ca8e852a-ce9a-4cfa-9044-e8b9f5a20eb8
 
-https://github.com/user-attachments/assets/f158f91f-9c37-491e-9299-42b62fb6a1fd
+
 
 **[Watch someone new to Savey use it](https://drive.google.com/file/d/1zFRGTm5JfMwbLzwAPRf2iw_SAap4A3FG/view?usp=sharing)**
 
