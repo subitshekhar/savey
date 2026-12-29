@@ -32,9 +32,9 @@ For many people, that text was the only record of a ₹20 chai or a ₹60 auto. 
 
 ## Try it in a minute
 
-1. Open **[savey-tawny.vercel.app](https://savey-tawny.vercel.app)** and tap **Missing**. Each dashed bubble is a text the bank never sent.
+1. Open **[savey-tawny.vercel.app](https://savey-tawny.vercel.app)** and tap **Missing**. It shows what left your bank, how much of it you logged, and who got the rest.
 2. Tap **Chai**. All five payments to that tea stall are named at once.
-3. Tap the mic button and type `chai bees, auto saath`. You get two spends: chai ₹20 and auto ₹60.
+3. Add your own [Sarvam API key](https://dashboard.sarvam.ai) when asked, then tap the mic button and type `chai bees, auto saath`. You get two spends: chai ₹20 and auto ₹60.
 4. Open **Goal** and drag the slider to see how much sooner spending less gets you there.
 
 ## How it works
@@ -52,11 +52,11 @@ The Today screen shows three scores out of 100 for the current month. A fuller r
 |---|---|---|
 | **Within limit** | On how many days did you stay under your daily amount? | A calendar of the month, with what you bought on any day |
 | **Tracked** | How much of your spending do you know the purpose of? | The biggest untracked payments, ready to name |
-| **Goal safe** | Will what is likely left at month end cover your goal? | The two amounts side by side |
+| **Goal** | Are you saving fast enough for your goal? | What you have saved and what to do next |
 
-You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a finished day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount; a name and a date are optional. It can be bigger than a month’s limit, because savings carry over, and the app shows about how many days are left at your average pace of the last 30 days.
+You set one number, a monthly spending limit. Its share for a day is the daily limit used on every screen. What a day leaves unspent counts as saved and fills your goal; overspending takes it back. Days with nothing logged count as fully saved. Under the rings, Today shows bars for the week, the month and your saving goal. A goal needs only an amount; a name and a date are optional. It can be bigger than a month’s limit, because savings carry over, and the app shows about how many days are left at your average pace of the last 30 days.
 
-The Goal screen has one ring that fills towards the next ₹25,000, so a big goal still moves in weeks. Under it are the time left, the month you’ll finish and what you save a week, and a slider shows how spending less would change them.
+The Goal screen has one ring showing what you have saved of the goal, with the same colour as the goal ring on Today. Under it are the time left, the month you’ll finish and what you save a week, and a slider shows how spending less would change them. A goal with a date shows that date beside an estimate of when you’ll get there, and how much less to spend a day to make it.
 
 The Spends screen has three pictures that show **where it goes** (by category), **when you spend** (by weekday) and **which apps** you buy on. Pick a category, or switch between the last 7 days and this month.
 
@@ -74,20 +74,34 @@ flowchart TD
 
 **No AI does the maths.** Matching and totals are ordinary code in [`core.js`](core.js), and the scores are in [`insights.js`](insights.js). A statement row matches a log entry with the same amount on the same day, then within one day either side, and each entry can match only once. Bills and money coming in are left out. The ₹2,340 was also added up by hand, and a test checks it.
 
+## Ask Savey
+
+The card on Today opens a chat about your own numbers:
+
+- **Check my month:** how healthy it is, your chance of staying within the limit, the easiest cut and a button for the next step.
+- **Should I buy something?** Buy, wait or skip, with the odds, then why.
+- **Ask anything,** by typing or voice, in English or Hindi, and have an answer read aloud.
+
+The browser does the sums ([`facts.js`](facts.js)); the models only judge and explain them.
+
 ## Sarvam products
 
 | Product | Job in Savey | Status |
 |---|---|---|
 | **Dictate** | Turns speech into text | In the code: [`lib/savey.js`](lib/savey.js) |
 | **Gemma 4** | Reads the text as spends to add, change or delete, with dates, corrections, a category and the app used | In the code: [`lib/prompt`](lib/prompt/index.js) |
+| **Prism** | Makes the calls: month health, what to cut, what to do next, whether to buy | In the code: [`lib/insight.js`](lib/insight.js) |
+| **Sarvam 105B** | Explains them and answers questions | In the code: [`lib/insight.js`](lib/insight.js) |
+| **Bulbul** | Reads an answer aloud | In the code: [`lib/insight.js`](lib/insight.js) |
 | **Document AI** | Reads PDF and photo statements (Extract) | In the code: [`lib/extract.js`](lib/extract.js). Tested on made-up statements only |
 
 ## Privacy
 
 - Your log and CSV statements stay in your browser. There is no account and no database.
+- When you use Ask Savey, your totals, goal, chat and a few payee names go to Sarvam.
 - PDF and photo statements go to Sarvam through a server function. Sarvam keeps files for about 8 days. Password-protected PDFs need an unlocked copy.
 - Voice clips go to Sarvam through a server function, so the server's API key never reaches the browser. Visitors using that shared key are limited to about 20 clips every 10 minutes.
-- A visitor can add their own Sarvam key in Settings. It stays in their browser, goes with each voice clip or statement, and is never stored or logged by the server.
+- The app asks each visitor for their own Sarvam key on the first visit, and the mic needs it. They can also add it later in Settings. It stays in their browser, goes with each voice clip or statement, and is never stored or logged by the server.
 - The sample statement and everyone in it are made up.
 - The share picture never shows shop names, and hides amounts unless you turn them on.
 

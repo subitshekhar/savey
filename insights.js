@@ -1,5 +1,5 @@
 // The sums behind the three pictures on the Spends screen. No page, so they can be tested.
-import { startOfDay, dayGap, monthDays, dailyLimit, savings, projection, goalPlan, inMonth, spendsOf, isEveryday, sum } from './core.js';
+import { startOfDay, dayGap, monthDays, dailyLimit, inMonth, spendsOf, isEveryday, sum } from './core.js';
 
 export const QUICK = ['Blinkit', 'Zepto', 'Swiggy Instamart', 'BigBasket'];
 
@@ -63,14 +63,12 @@ export function namedScore(state, now) {
   return { score: total ? Math.min(open.length ? 99 : 100, Math.round((1 - unnamed / total) * 100)) : null, total, unnamed, open };
 }
 
-// What is likely to be saved by month end, against what the goal needs this month
-export function goalScore(state, now) {
-  if (!state.goal) return { score: null, missing: 'goal' };
-  const spend = projection(state, now);
-  if (spend === null) return { score: null, missing: 'days' };
-  const s = savings(state, now), had = state.goal.saved + Math.max(0, Math.round(s.total - s.month));   // before this month
-  const plan = goalPlan({ ...state.goal, saved: had }, now, state.monthly), room = state.monthly, left = room - spend;
-  const need = plan.open && plan.left ? 1 : plan.perMonth;   // open-ended: saving anything is on track
-  const score = need ? Math.round(Math.max(0, Math.min(1, left / need)) * 100) : 100;
-  return { score, need, open: plan.open, spend, left, room, lastDay: monthDays(now) };
+// What the statements show: money you logged, and money you have not explained yet.
+// Naming a payment moves it across. Money sent to yourself is neither.
+export function bankSplit({ history, gaps, matched = [] }) {
+  const ids = new Set(matched), add = rows => rows.reduce((t, r) => t + r.amount, 0);
+  return {
+    logged: add(history.filter(e => ids.has(e.id))) + add(gaps.filter(g => g.status === 'done')),
+    missing: add(gaps.filter(g => g.status === 'open' || g.status === 'flagged'))
+  };
 }

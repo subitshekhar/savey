@@ -23,6 +23,7 @@
 <header class="bar">
   <a class="mark" href="#today" aria-label="Savey, go to Today"><img src="/icon.svg" alt="" width="30" height="30">Savey</a>
   <button id="mode-btn" class="pill" hidden></button>
+  <button id="key-btn" class="icon-btn" type="button" aria-label="Add your API key" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.6 17.4A2 2 0 0 0 2 18.8V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.2a2 2 0 0 0 1.4-.6l.8-.8a6.5 6.5 0 1 0-4-4z"/><circle class="hole" cx="16.5" cy="7.5" r="1"/><circle class="dot" cx="4.5" cy="4.5" r="3.5"/></svg></button>
   <a class="icon-btn" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></a>
 </header>
 
@@ -44,6 +45,7 @@
           <p id="safe-num" class="safe-num"></p>
           <p id="safe-sub"></p>
         </div>
+        <button id="ask-savey" class="card ask-card" type="button"><span><b>Ask Savey</b><span id="ask-line"></span></span><span class="chip">Chat</span></button>
         <div id="rings" class="rings" role="group" aria-label="This month’s three scores"></div>
         <div id="ring-panel" class="card ring-panel" role="region" aria-live="polite" hidden></div>
         <div id="meters" class="card meters"></div>
@@ -58,8 +60,7 @@
   <section class="screen split" id="screen-missing" aria-labelledby="ghost-title" hidden>
     <div class="pane" id="wall-pane">
       <h1 id="ghost-title" tabindex="-1"></h1>
-      <p id="ghost-sub" class="lede"></p>
-      <div id="progress" class="progress"></div>
+      <div id="bank-split"></div>
       <div id="wall" class="wall" role="group" aria-label="Payments missing from your log"></div>
       <div class="ghost-foot" id="ghost-foot"></div>
     </div>
@@ -118,7 +119,7 @@
       <p class="muted">Savey guesses the payment from the time and place, using made-up history.</p>
       <div id="scene-list" class="chips"></div>
     </div>
-    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF or photo statements go to Sarvam to be read. An API key you add stays in this browser and is sent with each of them.</p>
+    <p class="muted privacy">Your log and CSV statements stay in this browser. Voice clips and PDF or photo statements go to Sarvam to be read. When you use Ask Savey, your totals, goal and a few payee names go to Sarvam too. An API key you add stays in this browser and is sent with each of them.</p>
   </section>
 </main>
 

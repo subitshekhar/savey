@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { handle } from './lib/savey.js';
 import { handleExtract } from './lib/extract.js';
+import { handleInsight } from './lib/insight.js';
 
 try {
   for (const line of readFileSync(new URL('.env', import.meta.url), 'utf8').split('\n')) {
@@ -20,7 +21,7 @@ createServer(async (req, res) => {
   // The Host and Origin checks stop other web pages from spending your Sarvam credit
   if (!HOSTS.includes(req.headers.host) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return res.writeHead(403).end();
   const path = req.url.split('?')[0];
-  if (path === '/api/log' || path === '/api/extract') {
+  if (['/api/log', '/api/extract', '/api/insight'].includes(path)) {
     const chunks = [];
     let size = 0;
     for await (const chunk of req) {
@@ -30,6 +31,7 @@ createServer(async (req, res) => {
     }
     const request = new Request(`http://localhost${req.url}`, { method: req.method, headers: req.headers, body: req.method === 'POST' ? Buffer.concat(chunks) : undefined });
     const response = path === '/api/extract' ? await handleExtract(request)
+      : path === '/api/insight' ? await handleInsight(request)
       : await handle(request, process.env, fetch, text => console.log(`${new Date().toISOString()}\n${text}\n`));
     res.writeHead(response.status, Object.fromEntries(response.headers));
     return res.end(Buffer.from(await response.arrayBuffer()));

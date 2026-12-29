@@ -1,3 +1,5 @@
+import { onTrack } from '../core.js';
+import { bankSplit } from '../insights.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,10 +34,12 @@ test('safe to spend is a day of the monthly limit, less today', () => {
   assert.equal(r.before, 11523); assert.equal(r.today, 170);
   assert.equal(r.allowance, 600); assert.equal(r.left, 430);
 });
-test('savings add up finished days from the first spend, overspending included', () => {
+test('savings add up every day from the first spend, today and overspending included', () => {
   const x = c.savings(state, s.SAMPLE_NOW);
-  assert.equal(x.days.length, 21);   // 2 to 22 January; today is not finished
-  assert.equal(x.month, 21 * 600 - 11523);
+  assert.equal(x.days.length, 22);   // 2 to 23 January, today counts as it happens
+  assert.equal(x.month, 22 * 600 - c.safeToday(state, s.SAMPLE_NOW).before - c.safeToday(state, s.SAMPLE_NOW).today);
+  const more = { ...state, history: [...state.history, { ts: s.SAMPLE_NOW.toISOString(), amount: 500 }] };
+  assert.equal(c.savings(more, s.SAMPLE_NOW).month, x.month - 500);
   assert.equal(c.filledGoal(state, s.SAMPLE_NOW).saved, s.sampleGoal.saved + Math.max(0, x.total));
   assert.equal(c.savings({ ...state, history: [], gaps: [] }, s.SAMPLE_NOW).total, 0);
 });
@@ -55,10 +59,6 @@ test('a goal can be bigger than the monthly limit', () => {
   const old = { monthly: 31000, gaps: [], history: [{ ts: new Date(2026, 10, 1).toISOString(), amount: 100000 }] };
   assert.ok(c.savings(old, s.SAMPLE_NOW).pace > 900, 'only the last 30 days set the pace');
   assert.equal(c.daysToSave(100000, 0.001), null);
-});
-test('goal milestones step by 25,000 and stop at the goal', () => {
-  assert.deepEqual([0, 10585, 25000, 240000].map(v => c.nextMilestone(v, 250000)), [25000, 25000, 50000, 250000]);
-  assert.equal(c.nextMilestone(6400, 12000), 12000);
 });
 test('running totals end on the month total', () => {
   const t = c.runningTotals(state, s.SAMPLE_NOW).at(-1);
@@ -83,4 +83,20 @@ test('statement formats', () => {
   assert.equal(one('Date,Details,Amount,Type\n2027-01-04,Refund,20,CR').credit, true);
   assert.throws(() => c.parseStatement('hello'));
   assert.equal(c.parseDate('31/02/2027'), null);
+});
+
+test('bankSplit compares logged money with unexplained money', () => {
+  const history = [{ id: 'a', amount: 100 }, { id: 'b', amount: 50 }];
+  const gaps = [{ amount: 20, status: 'open' }, { amount: 30, status: 'done' }, { amount: 40, status: 'flagged' }, { amount: 90, status: 'self' }];
+  assert.deepEqual(bankSplit({ history, gaps, matched: ['a'] }), { logged: 130, missing: 60 });
+  assert.deepEqual(bankSplit({ history, gaps: [] }), { logged: 0, missing: 0 });
+});
+
+test('onTrack says what a dated goal needs', () => {
+  const now = new Date(2026, 11, 1, 12), goal = { by: '2026-12-31' };
+  const at = (perDay, pace, by = goal.by) => onTrack({ by }, { perDay }, pace, now, 31000);
+  assert.deepEqual(at(200, 250), { state: 'ok' });
+  assert.deepEqual(at(300, 180), { state: 'short', extra: 120 });
+  assert.deepEqual(at(1200, 180), { state: 'never' });
+  assert.deepEqual(at(300, 0, '2026-11-30'), { state: 'past' });
 });

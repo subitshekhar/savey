@@ -1,6 +1,7 @@
+import { goalStatus } from '../core.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inPeriod, fold, byWeekday, grade, limitScore, namedScore, goalScore } from '../insights.js';
+import { inPeriod, fold, byWeekday, grade, limitScore, namedScore } from '../insights.js';
 
 const now = new Date(2027, 0, 23, 20);   // a Saturday
 const on = (day, amount) => ({ ts: new Date(2027, 0, day, 12).toISOString(), amount });
@@ -38,13 +39,17 @@ test('named is by money, and stays under 100 while anything is unnamed', () => {
   assert.equal(namedScore(s, now).score, 100);
 });
 
-test('goal says what is missing, then compares likely savings with what is needed', () => {
-  assert.equal(goalScore(state(), now).missing, 'goal');
-  const goal = { name: 'x', amount: 10000000, saved: 0, by: '2027-02-23' };
-  assert.equal(goalScore(state({ goal }), now).missing, 'days');
-  const history = [17, 18, 19, 20, 21, 22, 23].map(d => on(d, 100));
-  assert.equal(goalScore(state({ goal, history, monthly: 500 }), now).score, 0);
-  assert.equal(goalScore(state({ goal: { ...goal, amount: 10 }, history }), now).score, 100);
-});
 
 test('grades', () => assert.deepEqual([null, 75, 74, 50, 49].map(grade), ['none', 'good', 'watch', 'watch', 'low']));
+
+test('the goal has one status for both screens', () => {
+  assert.equal(goalStatus(state(), now), null);
+  const goal = { name: 'x', amount: 3000, saved: 0, by: '2027-12-31' };
+  const history = [17, 18, 19, 20, 21, 22, 23].map(d => on(d, 100));
+  assert.equal(goalStatus(state({ goal, history, monthly: 31000 }), now).tone, 'good');
+  assert.equal(goalStatus(state({ goal, history, monthly: 31000 }), now).score, 100);
+  const behind = goalStatus(state({ goal: { ...goal, amount: 10000000 }, history, monthly: 31000 }), now).score;
+  assert.ok(behind >= 0 && behind < 100);
+  assert.equal(goalStatus(state({ goal: { ...goal, amount: 10000000 }, history, monthly: 31000 }), now).tone, 'watch');
+  assert.equal(goalStatus(state({ goal: { ...goal, amount: 10000000 }, history, monthly: 500 }), now).tone, 'low');
+});
